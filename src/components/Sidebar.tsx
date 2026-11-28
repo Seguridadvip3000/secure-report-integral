@@ -42,6 +42,7 @@ export default function Sidebar() {
   const puedeCrearReporte = esAdminTotal || ['directiva', 'operaciones', 'cecom', 'supervisor', 'lider'].includes(rol);
   const puedeVerAsistenciaLider = esAdminTotal || rol === 'lider';
   const puedeVerFichaLider = esAdminTotal || ['lider', 'operaciones', 'directiva'].includes(rol);
+  const puedeVerAmonestaciones = esAdminTotal || ['lider', 'operaciones', 'directiva'].includes(rol);
   const puedeVerGeocercas = esAdminTotal || ['directiva'].includes(rol);
   const puedeVerTableroCobertura = esAdminTotal || ['directiva', 'operaciones'].includes(rol);
   const puedeVerLlamadasCecom = esAdminTotal || ['cecom', 'operaciones', 'directiva'].includes(rol);
@@ -158,6 +159,18 @@ export default function Sidebar() {
                 }`}
               >
                 <Contact size={18} /> Ficha Oficiales (Foto)
+              </Link>
+            )}
+
+	    {puedeVerAmonestaciones && (
+              <Link
+                to="/amonestaciones"
+                onClick={cerrarMenu}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  location.pathname === '/amonestaciones' ? 'bg-red-600 text-white' : 'hover:bg-slate-900'
+                }`}
+              >
+                <ShieldCheck size={18} /> Amonestaciones
               </Link>
             )}
 

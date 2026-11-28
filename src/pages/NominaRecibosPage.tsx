@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { PROYECTOS, PROYECTOS_EXCLUIDOS } from '../data/constants';
+import { PROYECTOS } from '../data/constants';
 import { leTocaGuardiaHoy } from '../utils/rotacionGuardia';
 import { generarPDFRecibosNomina, ItemReciboNomina } from '../utils/pdfRecibosNomina';
+import ExcelJS from 'exceljs';
 import {
   Receipt,
   Building2,
@@ -12,6 +13,8 @@ import {
   Printer,
   History,
   Search,
+  PlusCircle,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 const NOMBRES_MESES = [
@@ -67,6 +70,8 @@ export default function NominaRecibosPage() {
   const [descuentoPorFalta, setDescuentoPorFalta] = useState<number>(0);
 
   const [filas, setFilas] = useState<any[]>([]);
+  const [sancionesPendientesList, setSancionesPendientesList] = useState<any[]>([]);
+  const [cuotasDescuentosList, setCuotasDescuentosList] = useState<any[]>([]);
   const [cargando, setCargando] = useState<boolean>(false);
   const [procesandoPago, setProcesandoPago] = useState<boolean>(false);
   const [nominaPagada, setNominaPagada] = useState<boolean>(false);
@@ -75,27 +80,21 @@ export default function NominaRecibosPage() {
   const [historicoRecibos, setHistoricoRecibos] = useState<any[]>([]);
   const [busquedaHistorico, setBusquedaHistorico] = useState<string>('');
 
+  // Modal Agregar Descuento / Cuotas (Analista)
+  const [modalDescuentoAbierto, setModalDescuentoAbierto] = useState<boolean>(false);
+  const [descCedula, setDescCedula] = useState<string>('');
+  const [descNombreTrabajador, setDescNombreTrabajador] = useState<string>('');
+  const [descProyectoTrabajador, setDescProyectoTrabajador] = useState<string>('');
+  const [descMotivo, setDescMotivo] = useState<string>('');
+  const [descMoneda, setDescMoneda] = useState<'BS' | 'USD'>('BS');
+  const [descMontoTotal, setDescMontoTotal] = useState<number>(0);
+  const [descCuotasTotales, setDescCuotasTotales] = useState<number>(1);
+  const [guardandoDescuento, setGuardandoDescuento] = useState<boolean>(false);
+
   useEffect(() => {
-    const cargarProy = async () => {
-      const setP = new Set<string>(
-        (Array.isArray(PROYECTOS) ? PROYECTOS : []).filter(
-          (p) => !PROYECTOS_EXCLUIDOS.includes(p.trim().toUpperCase())
-        )
-      );
-      const { data } = await supabase.from('plantilla_proyectos').select('proyecto');
-      if (Array.isArray(data)) {
-        data.forEach((p: any) => {
-          const val = String(p?.proyecto || '').trim();
-          if (val && !PROYECTOS_EXCLUIDOS.includes(val.toUpperCase())) {
-            setP.add(val);
-          }
-        });
-      }
-      const arr = Array.from(setP).sort();
-      setListaProyectos(arr);
-      if (arr.length > 0 && !proyecto) setProyecto(arr.at(0) || '');
-    };
-    cargarProy();
+    const arr = [...PROYECTOS].sort();
+    setListaProyectos(arr);
+    if (arr.length > 0 && !proyecto) setProyecto(arr.at(0) || '');
   }, []);
   const cargarDatosQuincena = async () => {
     if (!proyecto) return;
@@ -148,6 +147,24 @@ export default function NominaRecibosPage() {
         .lte('created_at', `${fechaHasta}T23:59:59`);
 
       const logsQr = Array.isArray(logsQrData) ? logsQrData : [];
+
+      // Cargar sanciones SEVERAS autorizadas pendientes de descontar
+      const { data: sancionesData } = await supabase
+        .from('amonestaciones_personal')
+        .select('*')
+        .eq('proyecto', proyecto)
+        .eq('tipo_sancion', 'SEVERA')
+        .eq('estatus', 'AUTORIZADA')
+        .eq('descontada_en_nomina', false);
+      setSancionesPendientesList(Array.isArray(sancionesData) ? sancionesData : []);
+
+      // Cargar descuentos por cuotas activos
+      const { data: cuotasData } = await supabase
+        .from('descuentos_cuotas_personal')
+        .select('*')
+        .eq('proyecto', proyecto)
+        .eq('estado', 'ACTIVO');
+      setCuotasDescuentosList(Array.isArray(cuotasData) ? cuotasData : []);
 
       const calculadas = activos.map((p) => {
         const ced = String(p.cedula || '').toUpperCase();
@@ -238,7 +255,6 @@ export default function NominaRecibosPage() {
       setCargando(false);
     }
   };
-
   const cargarHistoricoRecibos = async () => {
     setCargando(true);
     try {
@@ -262,7 +278,128 @@ export default function NominaRecibosPage() {
       cargarHistoricoRecibos();
     }
   }, [pestana, proyecto, anio, mes, quincena]);
-  const calcularItemRecibo = (f: any): ItemReciboNomina => {
+
+  const buscarTrabajadorParaDescuento = async (cedInput: string) => {
+    const limpia = cedInput.replace(/\D/g, '');
+    if (limpia.length < 6) {
+      setDescNombreTrabajador('');
+      setDescProyectoTrabajador('');
+      return;
+    }
+    const { data } = await supabase
+      .from('plantilla_proyectos')
+      .select('nombres, apellidos, proyecto')
+      .ilike('cedula', `%${limpia}%`)
+      .eq('estado', 'ACTIVO')
+      .limit(1)
+      .maybeSingle();
+
+    if (data) {
+      setDescNombreTrabajador(`${data.nombres} ${data.apellidos}`.toUpperCase());
+      setDescProyectoTrabajador(data.proyecto);
+    } else {
+      setDescNombreTrabajador('');
+      setDescProyectoTrabajador('');
+    }
+  };
+
+  const guardarNuevoDescuentoCuotas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cedLimpia = descCedula.replace(/\D/g, '');
+    if (!cedLimpia || !descNombreTrabajador || !descMotivo.trim() || descMontoTotal <= 0) {
+      alert('⚠️ Complete una cédula válida, el motivo del descuento y un monto mayor a 0.');
+      return;
+    }
+
+    setGuardandoDescuento(true);
+    try {
+      const cuotasNum = Math.max(1, Number(descCuotasTotales) || 1);
+      const montoCuota = Number((descMontoTotal / cuotasNum).toFixed(2));
+
+      const { error } = await supabase.from('descuentos_cuotas_personal').insert([
+        {
+          cedula: cedLimpia,
+          nombre_completo: descNombreTrabajador,
+          proyecto: descProyectoTrabajador || proyecto,
+          motivo: descMotivo.trim().toUpperCase(),
+          moneda: descMoneda,
+          monto_total: Number(descMontoTotal.toFixed(2)),
+          cuotas_totales: cuotasNum,
+          cuotas_pagadas: 0,
+          monto_por_cuota: montoCuota,
+          estado: 'ACTIVO',
+          registrado_por: nombreUsuario,
+        },
+      ]);
+
+      if (error) throw error;
+
+      setMensaje(
+        `✅ Descuento "${descMotivo.toUpperCase()}" registrado para ${descNombreTrabajador} (${cuotasNum} cuota(s) de ${descMoneda} ${montoCuota}).`
+      );
+      setModalDescuentoAbierto(false);
+      setDescCedula('');
+      setDescNombreTrabajador('');
+      setDescMotivo('');
+      setDescMontoTotal(0);
+      setDescCuotasTotales(1);
+      await cargarDatosQuincena();
+    } catch (err: any) {
+      alert('Error guardando descuento: ' + (err?.message || 'Verifique conexión.'));
+    } finally {
+      setGuardandoDescuento(false);
+    }
+  };
+
+  const obtenerDesgloseDescuentosTrabajador = (f: any) => {
+    const cedNum = String(f.cedula || '').replace(/\D/g, '');
+    const notas: string[] = [];
+    let montoSancionesBs = 0;
+    let montoCuotasBs = 0;
+
+    // 1. Sanciones SEVERAS autorizadas pendientes
+    const sancionesTrab = sancionesPendientesList.filter(
+      (s) => String(s.cedula_sancionado || '').replace(/\D/g, '') === cedNum
+    );
+    sancionesTrab.forEach((s) => {
+      const usd = Number(s.monto_usd || 5);
+      const bs = Number((usd * tasaReferencialBs).toFixed(2));
+      montoSancionesBs += bs;
+      notas.push(
+        `Sanción Severa ${s.codigo_documento} ($${usd.toFixed(2)} x ${tasaReferencialBs}): Bs ${bs.toFixed(2)}`
+      );
+    });
+
+    // 2. Descuentos por cuotas activos (daños, adelantos, etc.)
+    const cuotasTrab = cuotasDescuentosList.filter(
+      (c) => String(c.cedula || '').replace(/\D/g, '') === cedNum && Number(c.cuotas_pagadas) < Number(c.cuotas_totales)
+    );
+    cuotasTrab.forEach((c) => {
+      const proxCuota = Number(c.cuotas_pagadas || 0) + 1;
+      const bs =
+        c.moneda === 'USD'
+          ? Number((Number(c.monto_por_cuota) * tasaReferencialBs).toFixed(2))
+          : Number(c.monto_por_cuota);
+      montoCuotasBs += bs;
+      notas.push(
+        `${c.motivo} (Cuota ${proxCuota}/${c.cuotas_totales}): Bs ${bs.toFixed(2)}`
+      );
+    });
+
+    // 3. Descuento manual extra en la fila
+    const manualExtra = Number(f.descuentoExtra || 0);
+    if (manualExtra > 0) {
+      notas.push(`Descuento Manual Adicional: Bs ${manualExtra.toFixed(2)}`);
+    }
+
+    return {
+      sancionesTrab,
+      cuotasTrab,
+      montoTotalDescuentoColumna: Number((montoSancionesBs + montoCuotasBs + manualExtra).toFixed(2)),
+      notasDetalle: notas,
+    };
+  };
+  const calcularItemRecibo = (f: any): ItemReciboNomina & { notaDescuentoExcel: string } => {
     const ultimoDiaMes = new Date(anio, mes, 0).getDate();
     const diaInicio = quincena === '1ERA' ? 1 : 16;
     const diaFin = quincena === '1ERA' ? 15 : ultimoDiaMes;
@@ -309,8 +446,14 @@ export default function NominaRecibosPage() {
       ? 'PAGADAS (4/4)'
       : 'N/A';
 
+    const desgloseDesc = obtenerDesgloseDescuentosTrabajador(f);
+    const notasCompletasExcel = [...desgloseDesc.notasDetalle];
+    if (cuotaBotasMonto > 0) {
+      notasCompletasExcel.unshift(`Botas Nuevas ${cuotaBotasDetalle}: Bs ${cuotaBotasMonto.toFixed(2)}`);
+    }
+
     const faltasMonto = f.faltas * descuentoPorFalta;
-    const descuentoMonto = Number(f.descuentoExtra || 0);
+    const descuentoMonto = desgloseDesc.montoTotalDescuentoColumna;
     const totalDeducciones =
       seguroSocialBase +
       paroForzosoBase +
@@ -376,7 +519,77 @@ export default function NominaRecibosPage() {
       faltasMonto,
       totalDeducciones,
       netoPagado,
+      notaDescuentoExcel: notasCompletasExcel.join(' | '),
     };
+  };
+
+  const exportarPortadaExcelConNotas = async () => {
+    if (filas.length === 0) return;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(`PORTADA_${quincena}_${NOMBRES_MESES[mes - 1]}`);
+
+    ws.columns = [
+      { width: 15 },
+      { width: 32 },
+      { width: 18 },
+      { width: 10 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 },
+    ];
+
+    ws.addRow([`SEGURIDAD VIP 3000 C.A. — PORTADA DE NÓMINA (${proyecto})`]);
+    ws.addRow([`${quincena} QUINCENA DE ${NOMBRES_MESES[mes - 1]} ${anio}   |   TASA EMPRESA: Bs ${tasaReferencialBs}`]);
+    ws.addRow([]);
+    const headerRow = ws.addRow([
+      'CÉDULA',
+      'NOMBRES Y APELLIDOS',
+      'CARGO',
+      'DÍAS',
+      'TOTAL DEVENGADO',
+      'DESCUENTOS / CUOTAS',
+      'TOTAL DEDUCCIONES',
+      'NETO A COBRAR (Bs)',
+    ]);
+    headerRow.font = { bold: true };
+
+    filas.forEach((f) => {
+      const rec = calcularItemRecibo(f);
+      const totalDescVisual = Number((rec.descuentoMonto + rec.cuotaBotasMonto).toFixed(2));
+      const row = ws.addRow([
+        rec.cedula,
+        `${rec.apellidos}, ${rec.nombres}`.toUpperCase(),
+        rec.cargo,
+        rec.diasLaboradosCount,
+        Number(rec.totalDevengado.toFixed(2)),
+        totalDescVisual,
+        Number(rec.totalDeducciones.toFixed(2)),
+        Number(rec.netoPagado.toFixed(2)),
+      ]);
+
+      // Agregar nota explicativa en la celda de Descuento (Columna 6 = F)
+      if (rec.notaDescuentoExcel) {
+        const cellDescuento = row.getCell(6);
+        cellDescuento.note = {
+          texts: [
+            { font: { bold: true, size: 9 }, text: 'DETALLE DE DESCUENTOS:\n' },
+            { font: { size: 9 }, text: rec.notaDescuentoExcel },
+          ],
+        };
+      }
+    });
+
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Portada_Nomina_${proyecto.replace(/\s+/g, '_')}_${quincena}_${NOMBRES_MESES[mes - 1]}_${anio}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
   const marcarNominaPagadaYEmitirRecibos = async () => {
     if (filas.length === 0) return;
@@ -384,8 +597,12 @@ export default function NominaRecibosPage() {
     const hayBotasPendientes = filas.some(
       (f) => f.botas_nuevas && Number(f.botas_cuotas_pagadas || 0) < 4 && !f.botas_devueltas
     );
-    if (hayBotasPendientes && tasaReferencialBs <= 0) {
-      alert('⚠️ Hay personal con cuotas de botas nuevas pendientes ($7.5). Ingrese la Tasa Referencial Empresa (Bs/$) antes de pagar la nómina.');
+    const haySancionesOuUsd =
+      sancionesPendientesList.length > 0 ||
+      cuotasDescuentosList.some((c) => c.moneda === 'USD');
+
+    if ((hayBotasPendientes || haySancionesOuUsd) && tasaReferencialBs <= 0) {
+      alert('⚠️ Hay cuotas de botas, sanciones severas o descuentos en USD pendientes. Ingrese la Tasa Empresa (Bs/$) antes de pagar la nómina.');
       return;
     }
 
@@ -429,6 +646,27 @@ export default function NominaRecibosPage() {
       }
 
       for (const f of filas) {
+        const desglose = obtenerDesgloseDescuentosTrabajador(f);
+
+        // 1. Marcar sanciones severas como descontadas en nómina
+        for (const sanc of desglose.sancionesTrab) {
+          await supabase
+            .from('amonestaciones_personal')
+            .update({ descontada_en_nomina: true })
+            .eq('id', sanc.id);
+        }
+
+        // 2. Avanzar cuotas de descuentos activos
+        for (const c of desglose.cuotasTrab) {
+          const nuevaC = Number(c.cuotas_pagadas || 0) + 1;
+          const nuevoEst = nuevaC >= Number(c.cuotas_totales) ? 'PAGADO' : 'ACTIVO';
+          await supabase
+            .from('descuentos_cuotas_personal')
+            .update({ cuotas_pagadas: nuevaC, estado: nuevoEst })
+            .eq('id', c.id);
+        }
+
+        // 3. Avanzar cuotas de botas nuevas
         const cuotasPrev = Number(f.botas_cuotas_pagadas || 0);
         const cuotasTot = Number(f.botas_cuotas_totales || 4);
         if (f.botas_nuevas && cuotasPrev < cuotasTot && !f.botas_devueltas) {
@@ -498,11 +736,18 @@ export default function NominaRecibosPage() {
             <Receipt className="text-emerald-600" size={26} /> Portada de Nómina y Recibos de Pago
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Descuenta automáticamente cuotas de botas nuevas ($7.5 x Tasa Empresa), archiva cada quincena pagada y emite los recibos oficiales con logo corporativo.
+            Descuenta automáticamente cuotas de botas ($7.5), sanciones severas autorizadas y descuentos por cuotas, generando portada Excel con notas detalladas.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setModalDescuentoAbierto(true)}
+            className="px-4 py-2.5 rounded-xl text-xs font-black bg-amber-600 text-white hover:bg-amber-700 flex items-center gap-1.5 cursor-pointer"
+          >
+            <PlusCircle size={15} /> Agregar Descuento / Cuotas
+          </button>
           <button
             type="button"
             onClick={() => setPestana('GENERAR')}
@@ -681,15 +926,26 @@ export default function NominaRecibosPage() {
               <h2 className="text-sm font-black text-slate-800 uppercase flex items-center gap-2">
                 <Calculator size={16} className="text-blue-600" /> Parámetros de Devengado y Deducciones (Bs)
               </h2>
-              <button
-                type="button"
-                onClick={marcarNominaPagadaYEmitirRecibos}
-                disabled={filas.length === 0 || cargando || procesandoPago}
-                className="px-5 py-2.5 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-40"
-              >
-                <CheckCircle2 size={16} />
-                {procesandoPago ? 'Procesando Pago...' : 'Marcar Nómina Pagada y Emitir Recibos'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={exportarPortadaExcelConNotas}
+                  disabled={filas.length === 0 || cargando}
+                  className="px-4 py-2.5 rounded-xl text-xs font-black bg-slate-900 text-white hover:bg-slate-800 shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <FileSpreadsheet size={15} /> Exportar Portada Excel (con Notas)
+                </button>
+
+                <button
+                  type="button"
+                  onClick={marcarNominaPagadaYEmitirRecibos}
+                  disabled={filas.length === 0 || cargando || procesandoPago}
+                  className="px-5 py-2.5 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                >
+                  <CheckCircle2 size={16} />
+                  {procesandoPago ? 'Procesando Pago...' : 'Marcar Nómina Pagada y Emitir Recibos'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
@@ -767,97 +1023,3 @@ export default function NominaRecibosPage() {
               </div>
             </div>
           </div>
-          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
-            <h2 className="text-sm font-black text-slate-800 uppercase mb-3">
-              Resumen de Nómina del Proyecto ({filas.length} trabajadores)
-            </h2>
-
-            {cargando ? (
-              <p className="text-center text-slate-500 py-8 text-sm">Calculando días y devengados...</p>
-            ) : filas.length === 0 ? (
-              <p className="text-center text-slate-500 py-8 text-sm">No hay personal activo en este proyecto.</p>
-            ) : (
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
-                    <th className="p-2.5">Personal</th>
-                    <th className="p-2.5">Cargo</th>
-                    <th className="p-2.5 text-center">Días</th>
-                    <th className="p-2.5 text-center">Cuota Botas</th>
-                    <th className="p-2.5 text-center">Otros (Bs)</th>
-                    <th className="p-2.5 text-center">Desc. Extra</th>
-                    <th className="p-2.5 text-right">Devengado</th>
-                    <th className="p-2.5 text-right">Deducciones</th>
-                    <th className="p-2.5 text-right">Neto a Pagar</th>
-                    <th className="p-2.5 text-center">Recibo</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filas.map((f, idx) => {
-                    const rec = calcularItemRecibo(f);
-                    return (
-                      <tr key={f.id || idx} className="hover:bg-slate-50">
-                        <td className="p-2.5 font-bold text-slate-800">
-                          {f.nombres} {f.apellidos}
-                          <div className="text-[11px] font-mono text-slate-500">C.I. {f.cedula}</div>
-                        </td>
-                        <td className="p-2.5 font-semibold text-teal-800">{f.cargo || 'OFICIAL'}</td>
-                        <td className="p-2.5 text-center font-black">{f.diasLab}</td>
-                        <td className="p-2.5 text-center">
-                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold text-[11px]">
-                            {rec.cuotaBotasDetalle}
-                          </span>
-                          {rec.cuotaBotasMonto > 0 && (
-                            <div className="text-[11px] text-red-700 font-bold">-{fmtBs(rec.cuotaBotasMonto)}</div>
-                          )}
-                        </td>
-                        <td className="p-2.5 text-center">
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={f.otrosExtra}
-                            onChange={(e) => {
-                              const copia = [...filas];
-                              copia[idx] = { ...f, otrosExtra: Number(e.target.value) };
-                              setFilas(copia);
-                            }}
-                            className="w-20 border border-slate-300 rounded px-1.5 py-1 text-right font-semibold"
-                          />
-                        </td>
-                        <td className="p-2.5 text-center">
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={f.descuentoExtra}
-                            onChange={(e) => {
-                              const copia = [...filas];
-                              copia[idx] = { ...f, descuentoExtra: Number(e.target.value) };
-                              setFilas(copia);
-                            }}
-                            className="w-20 border border-slate-300 rounded px-1.5 py-1 text-right font-semibold"
-                          />
-                        </td>
-                        <td className="p-2.5 text-right font-bold text-slate-800">{fmtBs(rec.totalDevengado)}</td>
-                        <td className="p-2.5 text-right font-bold text-red-700">{fmtBs(rec.totalDeducciones)}</td>
-                        <td className="p-2.5 text-right font-black text-emerald-700">{fmtBs(rec.netoPagado)}</td>
-                        <td className="p-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => generarPDFRecibosNomina(`${f.cedula}_${f.apellidos}`, [rec])}
-                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
-                          >
-                            PDF
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}

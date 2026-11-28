@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import {
   PROYECTOS,
-  PROYECTOS_EXCLUIDOS,
   obtenerConfigHorarioProyecto,
 } from '../data/constants';
 import {
@@ -29,6 +29,10 @@ import {
   Clock,
   Users,
   Lock,
+  Receipt,
+  Landmark,
+  FileCode2,
+  Palmtree,
 } from 'lucide-react';
 
 const PROYECTOS_CON_JEFE_OP = ['ESTACIONAMIENTO CCCT', 'COMERCIO CCCT'];
@@ -44,6 +48,7 @@ const ESTATUS_ASISTENTES = [
 
 export default function AnalistaHome() {
   const { currentUser } = useAuth();
+  const navigate = useNavigate();
   const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
 
   const rolActual = (currentUser?.role || '').toLowerCase();
@@ -102,30 +107,15 @@ export default function AnalistaHome() {
   const [mensajeGlobal, setMensajeGlobal] = useState<{ tipo: 'exito' | 'error'; texto: string } | null>(null);
 
   useEffect(() => {
-    const cargarProyectos = async () => {
-      const setProy = new Set<string>(
-        (Array.isArray(PROYECTOS) ? PROYECTOS : []).filter(
-          (p) => !PROYECTOS_EXCLUIDOS.includes(p.trim().toUpperCase())
-        )
+    const ordenados = [...PROYECTOS].sort();
+    setListaProyectos(ordenados);
+    if (ordenados.length > 0 && !proyectoPlantilla) {
+      const primero = ordenados.at(0) || '';
+      setProyectoPlantilla(primero);
+      setFiltroHorarioPlantilla(
+        obtenerConfigHorarioProyecto(primero).turnosPermitidos.at(0) || 'MIXTO'
       );
-      const { data: plantillaProys } = await supabase.from('plantilla_proyectos').select('proyecto');
-      if (Array.isArray(plantillaProys)) {
-        plantillaProys.forEach((p: any) => {
-          const val = String(p?.proyecto || '').trim();
-          if (val && !PROYECTOS_EXCLUIDOS.includes(val.toUpperCase())) {
-            setProy.add(val);
-          }
-        });
-      }
-      const ordenados = Array.from(setProy).sort();
-      setListaProyectos(ordenados);
-      if (ordenados.length > 0 && !proyectoPlantilla) {
-        const primero = ordenados.at(0) || '';
-        setProyectoPlantilla(primero);
-        setFiltroHorarioPlantilla(obtenerConfigHorarioProyecto(primero).turnosPermitidos.at(0) || 'MIXTO');
-      }
-    };
-    cargarProyectos();
+    }
   }, []);
   const verificarLiderPorQR = async (proyecto: string, fechaRef: string) => {
     if (!proyecto || proyecto === 'TODOS') {
@@ -631,6 +621,64 @@ export default function AnalistaHome() {
         </div>
       </div>
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => navigate('/nomina-recibos')}
+          className="bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 p-3.5 rounded-2xl shadow-sm flex items-center gap-3 text-left transition-all cursor-pointer"
+        >
+          <div className="p-2.5 rounded-xl bg-emerald-100 text-emerald-700 shrink-0">
+            <Receipt size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-800 uppercase">Nómina y Recibos</div>
+            <div className="text-[11px] text-slate-500">Liquidar quincena y PDF</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/prestaciones-utilidades')}
+          className="bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 p-3.5 rounded-2xl shadow-sm flex items-center gap-3 text-left transition-all cursor-pointer"
+        >
+          <div className="p-2.5 rounded-xl bg-indigo-100 text-indigo-700 shrink-0">
+            <Landmark size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-800 uppercase">Prestaciones y Utilidades</div>
+            <div className="text-[11px] text-slate-500">Art. 142 LOTTT e intereses</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/deberes-formales')}
+          className="bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 p-3.5 rounded-2xl shadow-sm flex items-center gap-3 text-left transition-all cursor-pointer"
+        >
+          <div className="p-2.5 rounded-xl bg-blue-100 text-blue-700 shrink-0">
+            <FileCode2 size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-800 uppercase">Deberes y TXT Bancario</div>
+            <div className="text-[11px] text-slate-500">FAOV, IVSS, INCES y lotes</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/vacaciones')}
+          className="bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 p-3.5 rounded-2xl shadow-sm flex items-center gap-3 text-left transition-all cursor-pointer"
+        >
+          <div className="p-2.5 rounded-xl bg-amber-100 text-amber-700 shrink-0">
+            <Palmtree size={20} />
+          </div>
+          <div>
+            <div className="text-xs font-black text-slate-800 uppercase">Vacaciones y Finiquito</div>
+            <div className="text-[11px] text-slate-500">Disfrute y liquidaciones</div>
+          </div>
+        </button>
+      </div>
+
       {mensajeGlobal && (
         <div
           className={`p-4 rounded-xl text-sm border flex items-start gap-2 ${
@@ -679,7 +727,6 @@ export default function AnalistaHome() {
           <UserCheck size={18} /> HISTORIAL POR CÉDULA
         </button>
       </div>
-
       {pestana === 'ASISTENCIAS_PROYECTO' && (
         <div className="space-y-5">
           <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
@@ -1072,7 +1119,6 @@ export default function AnalistaHome() {
               </>
             );
           })()}
-
           {cargandoPlantilla ? (
             <p className="text-center text-slate-500 py-8 text-sm">Cargando plantilla del proyecto...</p>
           ) : (
@@ -1213,6 +1259,7 @@ export default function AnalistaHome() {
               <span>{errorBusqueda}</span>
             </div>
           )}
+
           {resultadoCedula && (
             <div className="space-y-5">
               <div className="bg-white p-5 rounded-2xl shadow-sm border-l-4 border-teal-600 space-y-4">
@@ -1274,7 +1321,6 @@ export default function AnalistaHome() {
                     </span>
                   )}
                 </div>
-
                 {editandoFechaIngresoAnalista && resultadoCedula.fichaActual && (
                   <form
                     onSubmit={guardarFechaIngresoPorAnalista}
@@ -1297,6 +1343,7 @@ export default function AnalistaHome() {
                     </button>
                   </form>
                 )}
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
                   <div className="bg-slate-50 p-3 rounded-xl">
                     <div className="text-xs font-bold text-slate-500 uppercase">Guardias Presente</div>

@@ -321,6 +321,13 @@ export default function LiderHome() {
         </button>
 
         <button
+          onClick={() => navigate('/amonestaciones')}
+          className="w-full bg-red-600 hover:bg-red-700 text-white p-4 rounded-2xl shadow-sm flex items-center justify-center gap-3 font-bold text-base transition-all active:scale-95 cursor-pointer"
+        >
+          <AlertCircle size={22} /> AMONESTAR / SANCIÓN ADMINISTRATIVA
+        </button>
+
+        <button
           onClick={() => navigate('/crear-reporte')}
           className="w-full bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-2xl shadow-sm flex items-center justify-center gap-3 font-bold text-base transition-all active:scale-95 cursor-pointer"
         >

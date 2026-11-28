@@ -30,6 +30,7 @@ const ReclutamientoHome = lazy(() => import('./pages/ReclutamientoHome'));
 const EgresadosPage = lazy(() => import('./pages/EgresadosPage'));
 const ConsultaFichaTecnicaPage = lazy(() => import('./pages/ConsultaFichaTecnicaPage'));
 const FichaTecnicaLiderPage = lazy(() => import('./pages/FichaTecnicaLiderPage'));
+const AmonestacionesPage = lazy(() => import('./pages/AmonestacionesPage'));
 const GeocercasProyectosPage = lazy(() => import('./pages/GeocercasProyectosPage'));
 const NominaRecibosPage = lazy(() => import('./pages/NominaRecibosPage'));
 const TableroCoberturaPage = lazy(() => import('./pages/TableroCoberturaPage'));
@@ -153,6 +154,12 @@ export default function App() {
                     <FichaTecnicaLiderPage />
                   </RoleRoute>
                 } />
+
+		<Route path="amonestaciones" element={
+ 		  <RoleRoute roles={['lider', 'operaciones', 'directiva', 'administrador', 'admin']}>
+                    <AmonestacionesPage />
+                  </RoleRoute>
+		} />
 
                 <Route path="geocercas" element={
                   <RoleRoute roles={['directiva', 'administrador', 'admin']}>
