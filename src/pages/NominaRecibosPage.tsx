@@ -80,7 +80,6 @@ export default function NominaRecibosPage() {
   const [historicoRecibos, setHistoricoRecibos] = useState<any[]>([]);
   const [busquedaHistorico, setBusquedaHistorico] = useState<string>('');
 
-  // Modal Agregar Descuento / Cuotas (Analista)
   const [modalDescuentoAbierto, setModalDescuentoAbierto] = useState<boolean>(false);
   const [descCedula, setDescCedula] = useState<string>('');
   const [descNombreTrabajador, setDescNombreTrabajador] = useState<string>('');
@@ -148,7 +147,6 @@ export default function NominaRecibosPage() {
 
       const logsQr = Array.isArray(logsQrData) ? logsQrData : [];
 
-      // Cargar sanciones SEVERAS autorizadas pendientes de descontar
       const { data: sancionesData } = await supabase
         .from('amonestaciones_personal')
         .select('*')
@@ -158,7 +156,6 @@ export default function NominaRecibosPage() {
         .eq('descontada_en_nomina', false);
       setSancionesPendientesList(Array.isArray(sancionesData) ? sancionesData : []);
 
-      // Cargar descuentos por cuotas activos
       const { data: cuotasData } = await supabase
         .from('descuentos_cuotas_personal')
         .select('*')
@@ -194,6 +191,7 @@ export default function NominaRecibosPage() {
             if (
               [
                 'PRESENTE',
+                'PAGO DE GUARDIA',
                 'APOYO RECIBIDO',
                 'SERVICIO ESPECIAL MIXTO',
                 'SERVICIO ESPECIAL DIURNO/NOCTURNO',
@@ -357,7 +355,6 @@ export default function NominaRecibosPage() {
     let montoSancionesBs = 0;
     let montoCuotasBs = 0;
 
-    // 1. Sanciones SEVERAS autorizadas pendientes
     const sancionesTrab = sancionesPendientesList.filter(
       (s) => String(s.cedula_sancionado || '').replace(/\D/g, '') === cedNum
     );
@@ -370,7 +367,6 @@ export default function NominaRecibosPage() {
       );
     });
 
-    // 2. Descuentos por cuotas activos (daños, adelantos, etc.)
     const cuotasTrab = cuotasDescuentosList.filter(
       (c) => String(c.cedula || '').replace(/\D/g, '') === cedNum && Number(c.cuotas_pagadas) < Number(c.cuotas_totales)
     );
@@ -386,7 +382,6 @@ export default function NominaRecibosPage() {
       );
     });
 
-    // 3. Descuento manual extra en la fila
     const manualExtra = Number(f.descuentoExtra || 0);
     if (manualExtra > 0) {
       notas.push(`Descuento Manual Adicional: Bs ${manualExtra.toFixed(2)}`);
@@ -568,7 +563,6 @@ export default function NominaRecibosPage() {
         Number(rec.netoPagado.toFixed(2)),
       ]);
 
-      // Agregar nota explicativa en la celda de Descuento (Columna 6 = F)
       if (rec.notaDescuentoExcel) {
         const cellDescuento = row.getCell(6);
         cellDescuento.note = {
@@ -648,7 +642,6 @@ export default function NominaRecibosPage() {
       for (const f of filas) {
         const desglose = obtenerDesgloseDescuentosTrabajador(f);
 
-        // 1. Marcar sanciones severas como descontadas en nómina
         for (const sanc of desglose.sancionesTrab) {
           await supabase
             .from('amonestaciones_personal')
@@ -656,7 +649,6 @@ export default function NominaRecibosPage() {
             .eq('id', sanc.id);
         }
 
-        // 2. Avanzar cuotas de descuentos activos
         for (const c of desglose.cuotasTrab) {
           const nuevaC = Number(c.cuotas_pagadas || 0) + 1;
           const nuevoEst = nuevaC >= Number(c.cuotas_totales) ? 'PAGADO' : 'ACTIVO';
@@ -666,7 +658,6 @@ export default function NominaRecibosPage() {
             .eq('id', c.id);
         }
 
-        // 3. Avanzar cuotas de botas nuevas
         const cuotasPrev = Number(f.botas_cuotas_pagadas || 0);
         const cuotasTot = Number(f.botas_cuotas_totales || 4);
         if (f.botas_nuevas && cuotasPrev < cuotasTot && !f.botas_devueltas) {
@@ -716,6 +707,7 @@ export default function NominaRecibosPage() {
       setProcesandoPago(false);
     }
   };
+
   const fmtBs = (n: number) =>
     Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -724,7 +716,6 @@ export default function NominaRecibosPage() {
     if (!q) return true;
     return `${r.cedula} ${r.nombre_completo} ${r.proyecto}`.toLowerCase().includes(q);
   });
-
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="bg-white p-5 md:p-6 rounded-2xl shadow-sm border-l-4 border-emerald-600 flex flex-col md:flex-row md:items-center justify-between gap-4">
