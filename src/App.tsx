@@ -36,6 +36,8 @@ const TableroCoberturaPage = lazy(() => import('./pages/TableroCoberturaPage'));
 const CecomLlamadasControlPage = lazy(() => import('./pages/CecomLlamadasControlPage'));
 const RelacionInasistenciasPage = lazy(() => import('./pages/RelacionInasistenciasPage'));
 const VacacionesPage = lazy(() => import('./pages/VacacionesPage'));
+const PrestacionesUtilidadesPage = lazy(() => import('./pages/PrestacionesUtilidadesPage'));
+const DeberesFormalesTxtPage = lazy(() => import('./pages/DeberesFormalesTxtPage'));
 
 function LoadingScreen() {
   return (
@@ -194,7 +196,19 @@ export default function App() {
                   </RoleRoute>
                 } />
 
-                <Route path="home-reclutamiento" element={
+                <Route path="prestaciones-utilidades" element={
+  		  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
+                    <PrestacionesUtilidadesPage />
+                  </RoleRoute>
+		} />
+
+		<Route path="deberes-formales" element={
+  		  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
+    		    <DeberesFormalesTxtPage />
+  		  </RoleRoute>
+		} />
+
+		<Route path="home-reclutamiento" element={
                   <RoleRoute roles={['reclutamiento', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
                     <ReclutamientoHome />
                   </RoleRoute>

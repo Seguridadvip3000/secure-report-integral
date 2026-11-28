@@ -25,6 +25,8 @@ import {
   PhoneCall,
   ClipboardList,
   Palmtree,
+  Landmark,
+  FileCode2,
 } from 'lucide-react';
 
 export default function Sidebar() {
@@ -40,7 +42,7 @@ export default function Sidebar() {
   const puedeCrearReporte = esAdminTotal || ['directiva', 'operaciones', 'cecom', 'supervisor', 'lider'].includes(rol);
   const puedeVerAsistenciaLider = esAdminTotal || rol === 'lider';
   const puedeVerFichaLider = esAdminTotal || ['lider', 'operaciones', 'directiva'].includes(rol);
-  const puedeVerGeocercas = esAdminTotal || ['operaciones', 'directiva'].includes(rol);
+  const puedeVerGeocercas = esAdminTotal || ['directiva'].includes(rol);
   const puedeVerTableroCobertura = esAdminTotal || ['directiva', 'operaciones'].includes(rol);
   const puedeVerLlamadasCecom = esAdminTotal || ['cecom', 'operaciones', 'directiva'].includes(rol);
   const puedeVerRelacionInasistencias = esAdminTotal || ['operaciones', 'directiva'].includes(rol);
@@ -170,7 +172,6 @@ export default function Sidebar() {
                 <MapPin size={18} /> Cercos GPS (QR)
               </Link>
             )}
-
             {puedeVerTableroCobertura && (
               <Link
                 to="/tablero-cobertura"
@@ -206,6 +207,7 @@ export default function Sidebar() {
                 <ClipboardList size={18} /> Relación Inasistencias
               </Link>
             )}
+
             {puedeVerMonitorAsistencia && (
               <Link
                 to="/monitor-asistencia"
@@ -231,27 +233,47 @@ export default function Sidebar() {
             )}
 
             {puedeVerNominaRecibos && (
-              <Link
-                to="/nomina-recibos"
-                onClick={cerrarMenu}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  location.pathname === '/nomina-recibos' ? 'bg-emerald-600 text-white' : 'hover:bg-slate-900'
-                }`}
-              >
-                <Receipt size={18} /> Nómina y Recibos
-              </Link>
-            )}
+              <>
+                <Link
+                  to="/nomina-recibos"
+                  onClick={cerrarMenu}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    location.pathname === '/nomina-recibos' ? 'bg-emerald-600 text-white' : 'hover:bg-slate-900'
+                  }`}
+                >
+                  <Receipt size={18} /> Nómina y Recibos
+                </Link>
 
-            {puedeVerNominaRecibos && (
-              <Link
-                to="/vacaciones"
-                onClick={cerrarMenu}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  location.pathname === '/vacaciones' ? 'bg-emerald-600 text-white' : 'hover:bg-slate-900'
-                }`}
-              >
-                <Palmtree size={18} /> Vacaciones y Finiquito
-              </Link>
+                <Link
+                  to="/vacaciones"
+                  onClick={cerrarMenu}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    location.pathname === '/vacaciones' ? 'bg-emerald-600 text-white' : 'hover:bg-slate-900'
+                  }`}
+                >
+                  <Palmtree size={18} /> Vacaciones y Finiquito
+                </Link>
+
+                <Link
+                  to="/prestaciones-utilidades"
+                  onClick={cerrarMenu}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    location.pathname === '/prestaciones-utilidades' ? 'bg-indigo-600 text-white' : 'hover:bg-slate-900'
+                  }`}
+                >
+                  <Landmark size={18} /> Prestaciones y Utilidades
+                </Link>
+
+                <Link
+                  to="/deberes-formales"
+                  onClick={cerrarMenu}
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                    location.pathname === '/deberes-formales' ? 'bg-emerald-600 text-white' : 'hover:bg-slate-900'
+                  }`}
+                >
+                  <FileCode2 size={18} /> Deberes Formales y TXT
+                </Link>
+              </>
             )}
 
             {puedeVerVerificacionSE && (
@@ -265,7 +287,6 @@ export default function Sidebar() {
                 <ShieldCheck size={18} /> Verificación Serv. Esp.
               </Link>
             )}
-
             {puedeVerReclutamiento && (
               <Link
                 to="/home-reclutamiento"
