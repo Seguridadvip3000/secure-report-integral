@@ -23,7 +23,7 @@ export default function SupervisorHome() {
   const nombreSupervisor = currentUser?.nombre_completo || 'Supervisor Nocturno';
   const proyectoPrincipal =
     Array.isArray(currentUser?.proyectos) && currentUser.proyectos.length > 0
-      ? currentUser.proyectos
+      ? String(currentUser.proyectos[0])
       : currentUser?.proyecto_id || 'Supervisión General';
 
   const verificarHorarioNocturno = (fecha: Date) => {
@@ -45,7 +45,7 @@ export default function SupervisorHome() {
         const claveHora = `${ahora.toDateString()}-${ahora.getHours()}`;
         if (ultimaHoraDisparadaRef.current !== claveHora) {
           ultimaHoraDisparadaRef.current = claveHora;
-          activarChequeoHombreVivo();
+          activarChequeoHombreVivo(300);
         }
       }
     };
@@ -58,20 +58,22 @@ export default function SupervisorHome() {
       supabase.removeChannel(channel);
     };
   }, []);
-  const activarChequeoHombreVivo = () => {
+
+  const activarChequeoHombreVivo = (segundosPrueba = 300) => {
     setRequiereConfirmacion(true);
     setAlertaEnviadaACecom(false);
-    setSegundosRestantes(300);
+    setSegundosRestantes(segundosPrueba);
     if ('vibrate' in navigator) {
       navigator.vibrate([400, 200, 400]);
     }
     notificationService.showPushNotification(
       '⏰ Control Hombre Vivo',
-      'Por favor confirme reporte "SIN NOVEDAD" en los próximos 5 minutos.',
+      `Por favor confirme reporte "SIN NOVEDAD" en los próximos ${
+        segundosPrueba === 300 ? '5 minutos' : `${segundosPrueba} segundos`
+      }.`,
       false
     );
   };
-
   useEffect(() => {
     if (!requiereConfirmacion) return;
 
@@ -111,6 +113,11 @@ export default function SupervisorHome() {
           target_project: proyectoPrincipal,
         },
       ]);
+
+      setNotificacion({
+        tipo: 'error',
+        mensaje: '🚨 Tiempo expirado: Alerta crítica Hombre Vivo enviada a CECOM.',
+      });
     } catch (err) {
       console.error('Error enviando alerta Hombre Vivo a CECOM:', err);
     }
@@ -209,7 +216,9 @@ export default function SupervisorHome() {
     <div className="p-4 md:p-6 max-w-4xl mx-auto space-y-6">
       <div className="bg-white p-6 rounded-2xl shadow-sm border-l-4 border-indigo-600 flex flex-col md:flex-row justify-between md:items-center gap-4">
         <div>
-          <span className="text-xs font-bold text-indigo-600 tracking-wider block">SEGURIDAD VIP 3000 C.A. — SUPERVISIÓN</span>
+          <span className="text-xs font-bold text-indigo-600 tracking-wider block">
+            SEGURIDAD VIP 3000 C.A. — SUPERVISIÓN
+          </span>
           <h2 className="text-2xl font-bold text-slate-800 mt-1">{nombreSupervisor}</h2>
           <p className="text-sm text-slate-500 mt-1">
             Área Asignada: <span className="font-semibold text-slate-700">{proyectoPrincipal}</span>
@@ -235,7 +244,11 @@ export default function SupervisorHome() {
               : 'bg-red-50 border-red-200 text-red-800'
           }`}
         >
-          {notificacion.tipo === 'exito' ? <CheckCircle2 size={18} className="shrink-0 mt-0.5" /> : <AlertCircle size={18} className="shrink-0 mt-0.5" />}
+          {notificacion.tipo === 'exito' ? (
+            <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle size={18} className="shrink-0 mt-0.5" />
+          )}
           <span>{notificacion.mensaje}</span>
         </div>
       )}
@@ -280,6 +293,13 @@ export default function SupervisorHome() {
               className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl shadow-sm active:scale-95 transition-all cursor-pointer"
             >
               Reporte Preventivo: Todo Sin Novedad
+            </button>
+            <button
+              type="button"
+              onClick={() => activarChequeoHombreVivo(10)}
+              className="w-full py-2 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl transition-all cursor-pointer"
+            >
+              🧪 Probar Alerta Hombre Vivo Ahora (10 seg hacia CECOM)
             </button>
             {ultimoReporteSinNovedad && (
               <p className="text-xs text-center text-slate-500">

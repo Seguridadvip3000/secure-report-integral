@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useReports } from '../context/ReportContext';
 import { supabase } from '../lib/supabase';
-import { FilePlus, List, Radio, ShieldAlert, CheckCircle2, PhoneCall, Clock, FileText } from 'lucide-react';
+import { FilePlus, List, Radio, ShieldAlert, CheckCircle2, PhoneCall, Clock, FileText, Volume2 } from 'lucide-react';
 
 interface AlertaHombreVivo {
   id: string;
@@ -21,7 +21,15 @@ export default function CecomHome() {
 
   const [alertasActivas, setAlertasActivas] = useState<AlertaHombreVivo[]>([]);
   const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
-  const alarmaIntervalRef = useRef<any>(null);
+  const [audioHabilitado, setAudioHabilitado] = useState<boolean>(false);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const sirenaActivaRef = useRef<{
+    osc1: OscillatorNode;
+    osc2: OscillatorNode;
+    gain: GainNode;
+    modulador: any;
+  } | null>(null);
 
   const stats = {
     total: reports.length,
@@ -29,31 +37,86 @@ export default function CecomHome() {
     aprobados: reports.filter(r => r.status === 'aprobado').length,
   };
 
-  // Sirena sonora persistente en bucle mientras exista al menos 1 alerta ACTIVA
-  const emitirPulsoSirena = () => {
+  const obtenerAudioContext = async () => {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      await audioCtxRef.current.resume();
+    }
+    setAudioHabilitado(true);
+    return audioCtxRef.current;
+  };
+
+  const iniciarSirenaEstridenteContinua = async () => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
+      const ctx = await obtenerAudioContext();
+      if (!ctx || sirenaActivaRef.current) return;
 
-      const tono = (freq: number, inicio: number, dur: number) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, ctx.currentTime + inicio);
-        gain.gain.setValueAtTime(0.45, ctx.currentTime + inicio);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + inicio + dur);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + inicio);
-        osc.stop(ctx.currentTime + inicio + dur);
-      };
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
 
-      tono(950, 0.0, 0.35);
-      tono(650, 0.4, 0.35);
-      tono(950, 0.8, 0.45);
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+
+      osc1.frequency.setValueAtTime(1200, ctx.currentTime);
+      osc2.frequency.setValueAtTime(1215, ctx.currentTime);
+
+      gain.gain.setValueAtTime(0.95, ctx.currentTime);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc1.start();
+      osc2.start();
+
+      let agudo = true;
+      const modulador = setInterval(() => {
+        if (!audioCtxRef.current || audioCtxRef.current.state !== 'running') return;
+        const t = audioCtxRef.current.currentTime;
+        const fBase = agudo ? 1680 : 1050;
+        osc1.frequency.linearRampToValueAtTime(fBase, t + 0.32);
+        osc2.frequency.linearRampToValueAtTime(fBase + 18, t + 0.32);
+        agudo = !agudo;
+        if ('vibrate' in navigator) {
+          navigator.vibrate([500, 100, 500]);
+        }
+      }, 360);
+
+      sirenaActivaRef.current = { osc1, osc2, gain, modulador };
     } catch (e) {
-      console.warn('Esperando interacción de audio:', e);
+      console.warn('Esperando interacción para desbloquear audio:', e);
+    }
+  };
+
+  const detenerSirenaEstridente = () => {
+    if (!sirenaActivaRef.current) return;
+    try {
+      clearInterval(sirenaActivaRef.current.modulador);
+      sirenaActivaRef.current.osc1.stop();
+      sirenaActivaRef.current.osc2.stop();
+      sirenaActivaRef.current.osc1.disconnect();
+      sirenaActivaRef.current.osc2.disconnect();
+      sirenaActivaRef.current.gain.disconnect();
+    } catch {}
+    sirenaActivaRef.current = null;
+    if ('vibrate' in navigator) {
+      navigator.vibrate(0);
+    }
+  };
+
+  const probarPulsoCortoSirena = async () => {
+    await iniciarSirenaEstridenteContinua();
+    if (alertasActivas.length === 0) {
+      setTimeout(() => {
+        if (alertasActivas.length === 0) {
+          detenerSirenaEstridente();
+        }
+      }, 1500);
     }
   };
 
@@ -86,41 +149,24 @@ export default function CecomHome() {
       )
       .subscribe();
 
+    const polling = setInterval(() => {
+      cargarAlertasActivas();
+    }, 4000);
+
     return () => {
+      clearInterval(polling);
       supabase.removeChannel(canal);
+      detenerSirenaEstridente();
     };
   }, []);
 
-  // Activar o detener el bucle de sonido continuo según haya alertas sin atender
   useEffect(() => {
     if (alertasActivas.length > 0) {
-      emitirPulsoSirena();
-      if ('vibrate' in navigator) {
-        navigator.vibrate();
-      }
-      if (!alarmaIntervalRef.current) {
-        alarmaIntervalRef.current = setInterval(() => {
-          emitirPulsoSirena();
-          if ('vibrate' in navigator) {
-            navigator.vibrate();
-          }
-        }, 3000);
-      }
+      iniciarSirenaEstridenteContinua();
     } else {
-      if (alarmaIntervalRef.current) {
-        clearInterval(alarmaIntervalRef.current);
-        alarmaIntervalRef.current = null;
-      }
+      detenerSirenaEstridente();
     }
-
-    return () => {
-      if (alarmaIntervalRef.current) {
-        clearInterval(alarmaIntervalRef.current);
-        alarmaIntervalRef.current = null;
-      }
-    };
   }, [alertasActivas.length]);
-
   const confirmarComunicacionOficial = async (alertaId: string) => {
     setConfirmandoId(alertaId);
     try {
@@ -134,38 +180,69 @@ export default function CecomHome() {
         .eq('id', alertaId);
 
       if (error) throw error;
-      setAlertasActivas((prev) => prev.filter((a) => a.id !== alertaId));
+
+      const restantes = alertasActivas.filter((a) => a.id !== alertaId);
+      setAlertasActivas(restantes);
+      if (restantes.length === 0) {
+        detenerSirenaEstridente();
+      }
     } catch (err: any) {
       alert('Error al confirmar comunicación: ' + (err?.message || 'Intente nuevamente.'));
     } finally {
       setConfirmandoId(null);
     }
   };
+
   return (
-    <div className="space-y-6 p-4 md:p-6">
-      {/* Header */}
+    <div
+      onClick={() => {
+        if (!audioHabilitado) {
+          obtenerAudioContext().then(() => {
+            if (alertasActivas.length > 0) iniciarSirenaEstridenteContinua();
+          });
+        }
+      }}
+      className="space-y-6 p-4 md:p-6"
+    >
       <div className="bg-gradient-to-r from-cyan-700 to-slate-900 rounded-xl p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-bold tracking-widest text-cyan-300 uppercase">Centro de Control y Monitoreo</span>
           <h1 className="text-2xl font-bold mt-1">Panel CECOM</h1>
           <p className="text-cyan-100 text-sm mt-1">Operador en guardia: {currentUser?.nombre_completo}</p>
         </div>
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold">
-          <Radio size={15} className="text-emerald-400 animate-pulse" /> Monitoreo Hombre Vivo Activo
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              probarPulsoCortoSirena();
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition-all ${
+              audioHabilitado
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                : 'bg-amber-400 text-slate-950 border-amber-200 animate-pulse'
+            }`}
+          >
+            <Volume2 size={15} />
+            {audioHabilitado ? 'Sirena Armada (Probar)' : '⚠️ CLIC AQUÍ PARA ARMAR SIRENA'}
+          </button>
+
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-bold">
+            <Radio size={15} className="text-emerald-400 animate-pulse" /> Monitoreo Hombre Vivo Activo
+          </div>
         </div>
       </div>
 
-      {/* ALARMA PERSISTENTE DE HOMBRE VIVO (NO CESA HASTA CONFIRMAR COMUNICACIÓN) */}
       {alertasActivas.length > 0 && (
         <div className="bg-red-600 text-white rounded-2xl p-5 md:p-6 shadow-2xl border-4 border-yellow-300 space-y-4">
           <div className="flex items-center gap-3">
-            <ShieldAlert size={32} className="text-yellow-300 shrink-0 animate-bounce" />
+            <ShieldAlert size={36} className="text-yellow-300 shrink-0 animate-bounce" />
             <div>
-              <h2 className="text-lg md:text-xl font-black uppercase tracking-wide">
-                🚨 ¡ALERTA HOMBRE VIVO ACTIVA ({alertasActivas.length})!
+              <h2 className="text-lg md:text-2xl font-black uppercase tracking-wide">
+                🚨 ¡EMERGENCIA HOMBRE VIVO SIN RESPUESTA ({alertasActivas.length})!
               </h2>
-              <p className="text-xs md:text-sm text-red-100">
-                La alarma sonora continuará sonando hasta que usted se comunique vía radio/teléfono con el oficial y confirme que está sin novedad.
+              <p className="text-xs md:text-sm text-yellow-100 font-semibold">
+                LA SIRENA ESTRIDENTE NO SE APAGARÁ HASTA QUE CECOM CONFIRME COMUNICACIÓN DIRECTA CON EL SUPERVISOR.
               </p>
             </div>
           </div>
@@ -174,15 +251,15 @@ export default function CecomHome() {
             {alertasActivas.map((alerta) => (
               <div
                 key={alerta.id}
-                className="bg-red-950/70 border border-red-400 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="bg-red-950/85 border-2 border-yellow-300/70 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
-                  <div className="font-black text-base text-yellow-300">{alerta.nombre_supervisor}</div>
+                  <div className="font-black text-lg text-yellow-300">{alerta.nombre_supervisor}</div>
                   <div className="text-xs text-white">
                     Proyecto / Área: <strong>{alerta.proyecto}</strong>
                   </div>
                   <div className="text-xs text-red-200">
-                    Hora de alerta: {new Date(alerta.created_at).toLocaleString('es-VE')}
+                    Hora de disparo: {new Date(alerta.created_at).toLocaleString('es-VE')}
                   </div>
                 </div>
 
@@ -190,12 +267,12 @@ export default function CecomHome() {
                   type="button"
                   onClick={() => confirmarComunicacionOficial(alerta.id)}
                   disabled={confirmandoId === alerta.id}
-                  className="px-5 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs md:text-sm rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer"
+                  className="px-6 py-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs md:text-sm rounded-xl shadow-xl flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer"
                 >
-                  <PhoneCall size={18} />
+                  <PhoneCall size={20} />
                   {confirmandoId === alerta.id
-                    ? 'SILENCIANDO ALARMA...'
-                    : 'CONFIRMAR COMUNICACIÓN CON OFICIAL (SIN NOVEDAD)'}
+                    ? 'SILENCIANDO SIRENA...'
+                    : 'CONFIRMAR COMUNICACIÓN CON SUPERVISOR (APAGAR ALARMA)'}
                 </button>
               </div>
             ))}
@@ -203,7 +280,6 @@ export default function CecomHome() {
         </div>
       )}
 
-      {/* Tarjetas de Resumen Operativo */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="bg-blue-50 w-10 h-10 rounded-lg flex items-center justify-center mb-2">
@@ -228,11 +304,10 @@ export default function CecomHome() {
         </div>
       </div>
 
-      {/* Acciones Permitidas para CECOM (Sin aprobaciones ni visitas) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <button
           onClick={() => navigate('/crear-reporte')}
-          className="bg-white border-2 border-slate-200 rounded-xl p-6 hover:border-cyan-600 hover:bg-cyan-50 transition-all group text-left"
+          className="bg-white border-2 border-slate-200 rounded-xl p-6 hover:border-cyan-600 hover:bg-cyan-50 transition-all group text-left cursor-pointer"
         >
           <div className="w-14 h-14 bg-cyan-100 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
             <FilePlus size={28} className="text-cyan-700" />
@@ -243,7 +318,7 @@ export default function CecomHome() {
 
         <button
           onClick={() => navigate('/lista-reportes')}
-          className="bg-white border-2 border-slate-200 rounded-xl p-6 hover:border-blue-600 hover:bg-blue-50 transition-all group text-left"
+          className="bg-white border-2 border-slate-200 rounded-xl p-6 hover:border-blue-600 hover:bg-blue-50 transition-all group text-left cursor-pointer"
         >
           <div className="w-14 h-14 bg-blue-100 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
             <List size={28} className="text-blue-600" />
