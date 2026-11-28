@@ -1,16 +1,24 @@
 {
-  "name": "SecureReport - Seguridad VIP 3000",
   "short_name": "SecureReport",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "name": "SecureReport — Seguridad VIP 3000 C.A.",
+  "description": "Sistema Integral de Control Operativo, Asistencia, Supervisión Nocturna y Gestión de Seguridad VIP 3000 C.A.",
   "icons": [
     {
-      "src": "/logo-vip3000.jpg",
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
       "sizes": "512x512",
-      "type": "image/jpeg",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "start_url": "/",
+  "background_color": "#0f172a",
+  "display": "standalone",
+  "scope": "/",
+  "theme_color": "#0f172a"
 }
