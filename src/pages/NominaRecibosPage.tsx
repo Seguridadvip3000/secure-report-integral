@@ -1023,3 +1023,214 @@ export default function NominaRecibosPage() {
               </div>
             </div>
           </div>
+          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+            <h2 className="text-sm font-black text-slate-800 uppercase mb-3">
+              Resumen de Nómina del Proyecto ({filas.length} trabajadores)
+            </h2>
+
+            {cargando ? (
+              <p className="text-center text-slate-500 py-8 text-sm">Calculando días y devengados...</p>
+            ) : filas.length === 0 ? (
+              <p className="text-center text-slate-500 py-8 text-sm">No hay personal activo en este proyecto.</p>
+            ) : (
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 border-b border-slate-200">
+                    <th className="p-2.5">Personal</th>
+                    <th className="p-2.5">Cargo</th>
+                    <th className="p-2.5 text-center">Días</th>
+                    <th className="p-2.5 text-center">Cuota Botas</th>
+                    <th className="p-2.5 text-center">Otros (Bs)</th>
+                    <th className="p-2.5 text-center">Desc. Extra + Sanc./Cuotas</th>
+                    <th className="p-2.5 text-right">Devengado</th>
+                    <th className="p-2.5 text-right">Deducciones</th>
+                    <th className="p-2.5 text-right">Neto a Pagar</th>
+                    <th className="p-2.5 text-center">Recibo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filas.map((f, idx) => {
+                    const rec = calcularItemRecibo(f);
+                    return (
+                      <tr key={f.id || idx} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-bold text-slate-800">
+                          {f.nombres} {f.apellidos}
+                          <div className="text-[11px] font-mono text-slate-500">C.I. {f.cedula}</div>
+                        </td>
+                        <td className="p-2.5 font-semibold text-teal-800">{f.cargo || 'OFICIAL'}</td>
+                        <td className="p-2.5 text-center font-black">{f.diasLab}</td>
+                        <td className="p-2.5 text-center">
+                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold text-[11px]">
+                            {rec.cuotaBotasDetalle}
+                          </span>
+                          {rec.cuotaBotasMonto > 0 && (
+                            <div className="text-[11px] text-red-700 font-bold">-{fmtBs(rec.cuotaBotasMonto)}</div>
+                          )}
+                        </td>
+                        <td className="p-2.5 text-center">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={f.otrosExtra}
+                            onChange={(e) => {
+                              const copia = [...filas];
+                              copia[idx] = { ...f, otrosExtra: Number(e.target.value) };
+                              setFilas(copia);
+                            }}
+                            className="w-20 border border-slate-300 rounded px-1.5 py-1 text-right font-semibold"
+                          />
+                        </td>
+                        <td className="p-2.5 text-center">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={f.descuentoExtra}
+                            onChange={(e) => {
+                              const copia = [...filas];
+                              copia[idx] = { ...f, descuentoExtra: Number(e.target.value) };
+                              setFilas(copia);
+                            }}
+                            className="w-20 border border-slate-300 rounded px-1.5 py-1 text-right font-semibold"
+                          />
+                          {rec.descuentoMonto > Number(f.descuentoExtra || 0) && (
+                            <div className="text-[10px] text-red-700 font-bold mt-0.5">
+                              Total Desc: -{fmtBs(rec.descuentoMonto)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-slate-800">{fmtBs(rec.totalDevengado)}</td>
+                        <td className="p-2.5 text-right font-bold text-red-700">{fmtBs(rec.totalDeducciones)}</td>
+                        <td className="p-2.5 text-right font-black text-emerald-700">{fmtBs(rec.netoPagado)}</td>
+                        <td className="p-2.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => generarPDFRecibosNomina(`${f.cedula}_${f.apellidos}`, [rec])}
+                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold hover:bg-slate-800 cursor-pointer"
+                          >
+                            PDF
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </>
+      )}
+      {modalDescuentoAbierto && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={guardarNuevoDescuentoCuotas}
+            className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-black text-slate-800 uppercase">
+              Agregar Descuento / Cuotas a Trabajador
+            </h3>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Cédula del Trabajador *
+              </label>
+              <input
+                type="text"
+                required
+                value={descCedula}
+                onChange={(e) => {
+                  setDescCedula(e.target.value);
+                  buscarTrabajadorParaDescuento(e.target.value);
+                }}
+                placeholder="Ej: 20123456"
+                className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold"
+              />
+              {descNombreTrabajador && (
+                <p className="text-xs text-emerald-700 font-bold mt-1">
+                  ✅ {descNombreTrabajador} ({descProyectoTrabajador})
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Motivo / Razón del Descuento *
+              </label>
+              <input
+                type="text"
+                required
+                value={descMotivo}
+                onChange={(e) => setDescMotivo(e.target.value)}
+                placeholder="Ej: Daño equipo radio / Adelanto / Dotación"
+                className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Moneda</label>
+                <select
+                  value={descMoneda}
+                  onChange={(e) => setDescMoneda(e.target.value as 'BS' | 'USD')}
+                  className="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"
+                >
+                  <option value="BS">Bolívares (Bs)</option>
+                  <option value="USD">Dólares ($)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Monto Total *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={descMontoTotal}
+                  onChange={(e) => setDescMontoTotal(Number(e.target.value))}
+                  className="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">N° Cuotas *</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  required
+                  value={descCuotasTotales}
+                  onChange={(e) => setDescCuotasTotales(Number(e.target.value))}
+                  className="w-full border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-black"
+                />
+              </div>
+            </div>
+
+            {descMontoTotal > 0 && descCuotasTotales > 0 && (
+              <div className="bg-amber-50 border border-amber-200 p-2.5 rounded-xl text-xs text-amber-900 font-bold">
+                Se descontarán {descCuotasTotales} cuota(s) quincenales de{' '}
+                {descMoneda === 'USD' ? '$' : 'Bs'}{' '}
+                {(descMontoTotal / Math.max(1, descCuotasTotales)).toFixed(2)} cada una.
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setModalDescuentoAbierto(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={guardandoDescuento}
+                className="px-5 py-2 rounded-xl text-xs font-black bg-amber-600 text-white hover:bg-amber-700 cursor-pointer"
+              >
+                {guardandoDescuento ? 'Guardando...' : 'Guardar Descuento'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
