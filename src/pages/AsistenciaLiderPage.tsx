@@ -11,6 +11,7 @@ import {
   obtenerGrupo24x24PorFecha,
   leTocaGuardiaHoy,
 } from '../utils/rotacionGuardia';
+import { generarPDFActaDotacionBotas } from '../utils/pdfActaDotacionBotas';
 import {
   Users,
   UserPlus,
@@ -77,6 +78,8 @@ type TipoAltaPlantilla =
   | 'APOYO RECIBIDO';
 
 type TipoOtroMovimiento =
+  | 'PAGO DE GUARDIA'
+  | 'CAMBIO DE GRUPO'
   | 'APOYO ENVIADO'
   | 'TRASLADO ENVIADO'
   | 'VACACIONES'
@@ -154,6 +157,7 @@ export default function AsistenciaLiderPage() {
   const [alertasPeriodoPrueba, setAlertasPeriodoPrueba] = useState<any[]>([]);
   const [pendientesReclutamiento, setPendientesReclutamiento] = useState<any[]>([]);
   const [aspiranteReclutamientoId, setAspiranteReclutamientoId] = useState<string | null>(null);
+  const [botasYaAsignadasEnReclutamiento, setBotasYaAsignadasEnReclutamiento] = useState<boolean>(false);
   const [asistenciasHoyList, setAsistenciasHoyList] = useState<any[]>([]);
   const [asistenciasHoyMap, setAsistenciasHoyMap] = useState<Record<string, any>>({});
   const [liderActivoPorQR, setLiderActivoPorQR] = useState<boolean>(false);
@@ -170,7 +174,6 @@ export default function AsistenciaLiderPage() {
   const [grupoDesplegadoPlantilla, setGrupoDesplegadoPlantilla] = useState<'A' | 'B' | 'C'>(grupoMixtoHoy);
   const [busqueda, setBusqueda] = useState('');
 
-  // Campos de Alta
   const [cedula, setCedula] = useState('');
   const [nombres, setNombres] = useState('');
   const [apellidos, setApellidos] = useState('');
@@ -183,10 +186,10 @@ export default function AsistenciaLiderPage() {
   const [botasNuevasAsignadas, setBotasNuevasAsignadas] = useState<boolean>(false);
   const [observacionIngreso, setObservacionIngreso] = useState('');
 
-  // Campos de OTRO / EGRESO con Solvencia
   const [oficialOtro, setOficialOtro] = useState<OficialPlantilla | null>(null);
-  const [tipoOtro, setTipoOtro] = useState<TipoOtroMovimiento>('APOYO ENVIADO');
+  const [tipoOtro, setTipoOtro] = useState<TipoOtroMovimiento>('PAGO DE GUARDIA');
   const [turnoOtro, setTurnoOtro] = useState<HorarioOperativo>('MIXTO');
+  const [nuevoGrupoOtro, setNuevoGrupoOtro] = useState<'A' | 'B' | 'C'>('A');
   const [proyectoDestinoOtro, setProyectoDestinoOtro] = useState('');
   const [observacionOtro, setObservacionOtro] = useState('');
   const [solvenciaUniforme, setSolvenciaUniforme] = useState<boolean>(true);
@@ -430,6 +433,32 @@ export default function AsistenciaLiderPage() {
 
       if (error) throw error;
 
+      if (nuevoEstatus === 'FALTA INJUSTIFICADA') {
+        const hace30Dias = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', {
+          timeZone: 'America/Caracas',
+        });
+        const { data: faltas30d } = await supabase
+          .from('asistencias_diarias_oficiales')
+          .select('id')
+          .eq('cedula', ced)
+          .eq('estatus', 'FALTA INJUSTIFICADA')
+          .gte('fecha', hace30Dias);
+
+        const totalFaltasMes = Array.isArray(faltas30d) ? faltas30d.length : 1;
+        if (totalFaltasMes >= 3) {
+          await supabase.from('notificaciones').insert([
+            {
+              titulo: '🚨 Causal Art. 79 Literal f LOTTT (3 Faltas en 30 días)',
+              mensaje: `El oficial ${oficial.nombres} ${oficial.apellidos} (C.I. ${ced}) en ${proyectoSeleccionado} ha acumulado ${totalFaltasMes} faltas injustificadas en los últimos 30 días.`,
+              tipo: 'ALERTA_DISCIPLINARIA',
+              proyecto: proyectoSeleccionado,
+              roles_destino: ['operaciones', 'analista', 'rrhh', 'directiva', 'administrador'],
+              leida: false,
+            },
+          ]);
+        }
+      }
+
       if (esServicioEspecial) {
         await supabase.from('movimientos_plantilla').insert([
           {
@@ -560,6 +589,9 @@ export default function AsistenciaLiderPage() {
           return;
         }
 
+        const llevaBotasNuevas =
+          tipoIngreso === 'NUEVO INGRESO' && (botasNuevasAsignadas || botasYaAsignadasEnReclutamiento);
+
         const { data: insertado, error: errInsert } = await supabase
           .from('plantilla_proyectos')
           .insert([
@@ -577,7 +609,7 @@ export default function AsistenciaLiderPage() {
               observacion: obsTexto,
               fecha_ingreso: ahora,
               fecha_firma_contrato: fechaFirmaContrato || hoyLocal,
-              botas_nuevas: tipoIngreso === 'NUEVO INGRESO' ? botasNuevasAsignadas : false,
+              botas_nuevas: llevaBotasNuevas,
               botas_cuotas_totales: 4,
               botas_cuotas_pagadas: 0,
               botas_devueltas: false,
@@ -605,18 +637,44 @@ export default function AsistenciaLiderPage() {
           },
         ]);
 
-        if (tipoIngreso === 'NUEVO INGRESO' && botasNuevasAsignadas) {
+        if (tipoIngreso === 'NUEVO INGRESO' && botasNuevasAsignadas && !botasYaAsignadasEnReclutamiento) {
           await supabase.from('historial_dotacion_oficial').insert([
             {
               cedula: cedulaLimpia,
               nombre_completo: `${nombresLimpios} ${apellidosLimpios}`,
               proyecto: proyectoSeleccionado,
               tipo_evento: 'ASIGNACION BOTAS NUEVAS',
-              detalle: 'Asignación de botas nuevas al ingresar (4 cuotas quincenales de $7.5 a tasa empresa)',
+              detalle: 'Asignación de botas nuevas en proyecto (4 cuotas quincenales de $7.5 a tasa empresa)',
               monto_bs: 0,
               registrado_por: nombreRegistrador,
             },
           ]);
+
+          const { data: fichaAsp } = await supabase
+            .from('aspirantes_reclutamiento')
+            .select('talla_camisa, talla_pantalon, talla_botas, talla_gorra')
+            .ilike('cedula', `%${cedulaLimpia.replace(/\D/g, '')}%`)
+            .limit(1)
+            .maybeSingle();
+
+          await generarPDFActaDotacionBotas({
+            codigo_acta: `VIP-DOT-${Date.now().toString().slice(-6)}`,
+            fecha_entrega: new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }),
+            cedula: cedulaLimpia,
+            nombre_completo: `${nombresLimpios} ${apellidosLimpios}`,
+            cargo: cargoAlta,
+            proyecto: proyectoSeleccionado,
+            talla_camisa: fichaAsp?.talla_camisa || 'M',
+            talla_pantalon: fichaAsp?.talla_pantalon || '32',
+            talla_botas: fichaAsp?.talla_botas || '41',
+            talla_gorra: fichaAsp?.talla_gorra || 'ÚNICA',
+            botas_nuevas: true,
+            monto_total_botas_usd: 30,
+            cuotas_botas: 4,
+            monto_cuota_usd: 7.5,
+            observaciones: obsTexto,
+            entregado_por: nombreRegistrador,
+          });
         }
 
         if (aspiranteReclutamientoId) {
@@ -633,12 +691,13 @@ export default function AsistenciaLiderPage() {
         setMensaje({
           tipo: 'exito',
           texto: `✅ ${nombresLimpios} ${apellidosLimpios} (${cargoAlta} • ${turnoAlta}) anexado a la plantilla fija${
-            botasNuevasAsignadas ? ' con Botas Nuevas (4 cuotas de $7.5)' : ''
+            llevaBotasNuevas ? ' con Botas Nuevas (4 cuotas de $7.5)' : ''
           }.`,
         });
       }
 
       setAspiranteReclutamientoId(null);
+      setBotasYaAsignadasEnReclutamiento(false);
       setCedula('');
       setNombres('');
       setApellidos('');
@@ -687,6 +746,7 @@ export default function AsistenciaLiderPage() {
       setGuardando(false);
     }
   };
+
   const confirmarMovimientoOtro = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!oficialOtro) return;
@@ -720,6 +780,53 @@ export default function AsistenciaLiderPage() {
       const cargoOficial = oficialOtro.cargo || 'OFICIAL';
       const ced = oficialOtro.cedula.toUpperCase();
 
+      if (tipoOtro === 'CAMBIO DE GRUPO') {
+        const grupoAnterior = oficialOtro.grupo || 'A';
+        const grupoNuevoFinal: 'A' | 'B' | 'C' =
+          (turnoOtro === '24X24' || turnoOtro === '48X48') && nuevoGrupoOtro === 'C'
+            ? 'A'
+            : nuevoGrupoOtro;
+
+        const { error: errCambioGrp } = await supabase
+          .from('plantilla_proyectos')
+          .update({
+            grupo: grupoNuevoFinal,
+            turno: turnoOtro,
+            tipo_ultimo_movimiento: `CAMBIO DE GRUPO (${grupoAnterior} → ${grupoNuevoFinal})`,
+            observacion: motivoLimpio || `Migrado de Grupo ${grupoAnterior} a Grupo ${grupoNuevoFinal}`,
+            updated_at: ahora,
+          })
+          .eq('id', oficialOtro.id);
+
+        if (errCambioGrp) throw errCambioGrp;
+
+        await supabase.from('movimientos_plantilla').insert([
+          {
+            plantilla_id: oficialOtro.id,
+            proyecto: proyectoSeleccionado,
+            cedula: ced,
+            nombre_completo: `${oficialOtro.nombres} ${oficialOtro.apellidos}`,
+            cargo: cargoOficial,
+            grupo: grupoNuevoFinal,
+            turno: turnoOtro,
+            tipo_movimiento: 'CAMBIO DE GRUPO',
+            observacion: `Grupo ${grupoAnterior} → Grupo ${grupoNuevoFinal}${motivoLimpio ? ` (${motivoLimpio})` : ''}`,
+            registrado_por: nombreRegistrador,
+          },
+        ]);
+
+        setMensaje({
+          tipo: 'exito',
+          texto: `✅ ${oficialOtro.apellidos}, ${oficialOtro.nombres} migrado del GRUPO ${grupoAnterior} al GRUPO ${grupoNuevoFinal} (${turnoOtro}). Ya no aparecerá en el grupo anterior.`,
+        });
+        setOficialOtro(null);
+        setProyectoDestinoOtro('');
+        setObservacionOtro('');
+        await cargarDatosProyecto();
+        setGuardando(false);
+        return;
+      }
+
       const esBajaDefinitivaPlantilla =
         tipoOtro === 'EGRESO' || tipoOtro === 'TRASLADO ENVIADO';
 
@@ -735,7 +842,8 @@ export default function AsistenciaLiderPage() {
               cargo: cargoOficial,
               grupo: oficialOtro.grupo,
               turno: turnoOtro,
-              hora_entrada: tipoOtro === 'APOYO ENVIADO' ? momento.hora12 : '--:--',
+              hora_entrada:
+                tipoOtro === 'APOYO ENVIADO' || tipoOtro === 'PAGO DE GUARDIA' ? momento.hora12 : '--:--',
               estatus: tipoOtro,
               observacion: motivoLimpio || `${tipoOtro}${destinoLimpio ? ` hacia ${destinoLimpio}` : ''}`,
               registrado_por: nombreRegistrador,
@@ -765,7 +873,8 @@ export default function AsistenciaLiderPage() {
           tipo: 'exito',
           texto: `✅ ${tipoOtro} registrado para ${oficialOtro.apellidos}, ${oficialOtro.nombres} y reflejado en Asistencia del Día.`,
         });
-      } else {
+      }
+      else {
         const cuotasPag = Number(oficialOtro.botas_cuotas_pagadas || 0);
         const cuotasTot = Number(oficialOtro.botas_cuotas_totales || 4);
         const tieneBotasPendientes = Boolean(oficialOtro.botas_nuevas) && cuotasPag < cuotasTot;
@@ -918,6 +1027,7 @@ export default function AsistenciaLiderPage() {
   };
   const estatusAsistentes = [
     'PRESENTE',
+    'PAGO DE GUARDIA',
     'SERVICIO ESPECIAL PROPIO',
     'SERVICIO ESPECIAL MIXTO',
     'SERVICIO ESPECIAL DIURNO/NOCTURNO',
@@ -1096,8 +1206,9 @@ export default function AsistenciaLiderPage() {
                 onClick={() => {
                   setMensaje(null);
                   setOficialOtro(oficial);
-                  setTipoOtro('APOYO ENVIADO');
+                  setTipoOtro('PAGO DE GUARDIA');
                   setTurnoOtro(oficial.turno || 'MIXTO');
+                  setNuevoGrupoOtro(oficial.grupo || 'A');
                   setProyectoDestinoOtro('');
                   setObservacionOtro('');
                   setSolvenciaUniforme(true);
@@ -1154,7 +1265,7 @@ export default function AsistenciaLiderPage() {
   const obtenerPrioridadOrden = (estatus: string): number => {
     const est = String(estatus || '').toUpperCase();
     if (est === 'PRESENTE') return 1;
-    if (est === 'APOYO RECIBIDO') return 2;
+    if (est === 'APOYO RECIBIDO' || est === 'PAGO DE GUARDIA') return 2;
     if (
       [
         'SERVICIO ESPECIAL PROPIO',
@@ -1341,7 +1452,7 @@ export default function AsistenciaLiderPage() {
                 <Shield className="text-blue-600" size={18} /> Asistencia y Novedades Registradas Hoy
               </h2>
               <p className="text-xs text-slate-500">
-                Ordenado por hora de llegada: Plantilla Presente, Apoyos Recibidos, Servicios Especiales y Variables del día.
+                Ordenado por hora de llegada: Plantilla Presente, Apoyos, Pago de Guardia y Servicios Especiales.
               </p>
             </div>
             <button
@@ -1603,6 +1714,9 @@ export default function AsistenciaLiderPage() {
                           setGrupo((asp.grupo_asignado || 'A') as 'A' | 'B' | 'C');
                           setTipoIngreso('NUEVO INGRESO');
                           setFechaFirmaContrato(hoyLocal);
+                          const yaTieneBotas = Boolean(asp.botas_nuevas);
+                          setBotasYaAsignadasEnReclutamiento(yaTieneBotas);
+                          setBotasNuevasAsignadas(yaTieneBotas);
                           setObservacionIngreso('Ingreso aprobado por Reclutamiento');
                         }}
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
@@ -1778,16 +1892,21 @@ export default function AsistenciaLiderPage() {
                 <label className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border-2 border-amber-300 cursor-pointer">
                   <input
                     type="checkbox"
+                    disabled={botasYaAsignadasEnReclutamiento}
                     checked={botasNuevasAsignadas}
                     onChange={(e) => setBotasNuevasAsignadas(e.target.checked)}
                     className="w-5 h-5 mt-0.5 accent-amber-600"
                   />
                   <div className="text-xs text-amber-950">
                     <div className="font-black uppercase">
-                      🥾 Asignar Botas Nuevas al Oficial (4 Cuotas Quincenales de $7.5 a Tasa Empresa)
+                      {botasYaAsignadasEnReclutamiento
+                        ? '✅ Botas Nuevas Ya Asignadas en Reclutamiento (4 Cuotas de $7.5 Activas)'
+                        : '🥾 Asignar Botas Nuevas al Oficial (4 Cuotas Quincenales de $7.5 + Acta PDF)'}
                     </div>
                     <p className="text-amber-800 mt-0.5">
-                      Al marcar esta casilla, la nómina descontará automáticamente <strong>4 cuotas de $7.5</strong> a la tasa referencial de la empresa y enviará una alerta a Analista y Operaciones al cobrar la última cuota.
+                      {botasYaAsignadasEnReclutamiento
+                        ? 'Reclutamiento ya entregó el calzado y generó el acta de autorización.'
+                        : 'Al marcar esta casilla se activarán las 4 cuotas de $7.5 en nómina y se descargará automáticamente el Acta PDF para firma de puño y letra.'}
                     </p>
                   </div>
                 </label>
@@ -1798,6 +1917,7 @@ export default function AsistenciaLiderPage() {
                   type="button"
                   onClick={() => {
                     setAspiranteReclutamientoId(null);
+                    setBotasYaAsignadasEnReclutamiento(false);
                     setSubMenuPlantilla('LISTA_GENERAL');
                   }}
                   className="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 cursor-pointer"
@@ -1843,7 +1963,7 @@ export default function AsistenciaLiderPage() {
             <p className="text-sm text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200">
               Personal: <strong>{oficialOtro.nombres} {oficialOtro.apellidos}</strong> ({oficialOtro.cargo || 'OFICIAL'})
               <br />
-              Cédula: <strong>{oficialOtro.cedula}</strong>
+              Cédula: <strong>{oficialOtro.cedula}</strong> • Grupo Actual: <strong>GRUPO {oficialOtro.grupo}</strong>
             </p>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1858,6 +1978,8 @@ export default function AsistenciaLiderPage() {
                   }}
                   className="w-full border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold text-amber-800 bg-amber-50/50"
                 >
+                  <option value="PAGO DE GUARDIA">PAGO DE GUARDIA</option>
+                  <option value="CAMBIO DE GRUPO">CAMBIO DE GRUPO (Migrar)</option>
                   <option value="APOYO ENVIADO">APOYO ENVIADO</option>
                   <option value="TRASLADO ENVIADO">TRASLADO ENVIADO</option>
                   <option value="VACACIONES">VACACIONES</option>
@@ -1886,6 +2008,23 @@ export default function AsistenciaLiderPage() {
                 </select>
               </div>
             </div>
+
+            {tipoOtro === 'CAMBIO DE GRUPO' && (
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 space-y-1.5">
+                <label className="block text-xs font-black text-blue-900 uppercase">
+                  Seleccione Nuevo Grupo de Destino *
+                </label>
+                <select
+                  value={nuevoGrupoOtro}
+                  onChange={(e) => setNuevoGrupoOtro(e.target.value as 'A' | 'B' | 'C')}
+                  className="w-full border border-blue-300 rounded-xl px-3 py-2 text-sm font-black bg-white text-blue-950"
+                >
+                  <option value="A">GRUPO A</option>
+                  <option value="B">GRUPO B</option>
+                  {turnoOtro === 'MIXTO' && <option value="C">GRUPO C</option>}
+                </select>
+              </div>
+            )}
 
             {(tipoOtro === 'TRASLADO ENVIADO' || tipoOtro === 'APOYO ENVIADO') && (
               <div>

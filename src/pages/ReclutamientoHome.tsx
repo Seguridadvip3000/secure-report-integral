@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { PROYECTOS } from '../data/constants';
 import { generarPDFFichaTecnica } from '../utils/pdfFichaTecnica';
+import { generarPDFActaDotacionBotas } from '../utils/pdfActaDotacionBotas';
 import {
   UserPlus,
   ClipboardCheck,
@@ -26,10 +27,8 @@ export default function ReclutamientoHome() {
   const [cargando, setCargando] = useState<boolean>(false);
   const [mensaje, setMensaje] = useState<{ tipo: 'exito' | 'error'; texto: string } | null>(null);
 
-  // Alerta preventiva de egresado previo
   const [alertaEgresadoPrevio, setAlertaEgresadoPrevio] = useState<any | null>(null);
 
-  // Formulario Registrar Aspirante
   const [nacionalidad, setNacionalidad] = useState('V');
   const [cedula, setCedula] = useState('');
   const [nombres, setNombres] = useState('');
@@ -40,13 +39,11 @@ export default function ReclutamientoHome() {
   const [cargaFamiliar, setCargaFamiliar] = useState('0');
   const [rif, setRif] = useState('');
 
-  // Datos Bancarios
   const [banco, setBanco] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('CORRIENTE');
   const [numeroCuenta, setNumeroCuenta] = useState('');
   const [telefonoPagoMovil, setTelefonoPagoMovil] = useState('');
 
-  // Ubicación y Emergencia
   const [estadoResidencia, setEstadoResidencia] = useState('');
   const [municipio, setMunicipio] = useState('');
   const [parroquia, setParroquia] = useState('');
@@ -62,7 +59,6 @@ export default function ReclutamientoHome() {
   const [emerg2Parentesco, setEmerg2Parentesco] = useState('');
   const [emerg2Telefono, setEmerg2Telefono] = useState('');
 
-  // Formación y Seguridad
   const [nivelEstudios, setNivelEstudios] = useState('BACHILLERATO');
   const [tituloOficio, setTituloOficio] = useState('');
   const [experienciaSeguridad, setExperienciaSeguridad] = useState('SÍ');
@@ -73,7 +69,6 @@ export default function ReclutamientoHome() {
   const [licenciaConducir, setLicenciaConducir] = useState('NO POSEE');
   const [verificacionAntecedentes, setVerificacionAntecedentes] = useState('VERIFICADO SIN NOVEDAD');
 
-  // Salud y Dotación
   const [grupoSanguineo, setGrupoSanguineo] = useState('O+');
   const [alergiasCondiciones, setAlergiasCondiciones] = useState('NINGUNA');
   const [medicamentosRegulares, setMedicamentosRegulares] = useState('NO');
@@ -85,24 +80,21 @@ export default function ReclutamientoHome() {
   const [estatura, setEstatura] = useState('');
   const [peso, setPeso] = useState('');
 
-  // Fotos
   const [fotoCedulaFile, setFotoCedulaFile] = useState<File | null>(null);
   const [fotoCarnetFile, setFotoCarnetFile] = useState<File | null>(null);
   const [guardandoRegistro, setGuardandoRegistro] = useState(false);
 
-  // Modal Aprobar / Pre-asignar Proyecto
   const [aspiranteAprobando, setAspiranteAprobando] = useState<any | null>(null);
   const [proyectoAsignado, setProyectoAsignado] = useState('');
   const [cargoAsignado, setCargoAsignado] = useState('OFICIAL');
   const [turnoAsignado, setTurnoAsignado] = useState('MIXTO');
   const [grupoAsignado, setGrupoAsignado] = useState('A');
+  const [botasNuevasReclutamiento, setBotasNuevasReclutamiento] = useState<boolean>(false);
   const [procesandoDecision, setProcesandoDecision] = useState(false);
 
-  // Modal Rechazar
   const [aspiranteRechazando, setAspiranteRechazando] = useState<any | null>(null);
   const [motivoRechazo, setMotivoRechazo] = useState('');
 
-  // Buscador Directorio
   const [filtroDirectorio, setFiltroDirectorio] = useState('');
   useEffect(() => {
     const cargarProyectos = async () => {
@@ -316,6 +308,7 @@ export default function ReclutamientoHome() {
           cargo_asignado: cargoAsignado,
           turno_asignado: turnoAsignado,
           grupo_asignado: turnoAsignado === 'DIURNO' || turnoAsignado === 'NOCTURNO' ? 'A' : grupoAsignado,
+          botas_nuevas: botasNuevasReclutamiento,
           aprobado_por: nombreReclutador,
           fecha_aprobacion: ahora,
           updated_at: ahora,
@@ -324,11 +317,45 @@ export default function ReclutamientoHome() {
 
       if (errUpd) throw errUpd;
 
-      // Notificación inmediata a ANALISTA y CECOM
+      if (botasNuevasReclutamiento) {
+        await supabase.from('historial_dotacion_oficial').insert([
+          {
+            cedula: cedulaFormateada,
+            nombre_completo: `${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos}`,
+            proyecto: proyectoAsignado,
+            tipo_evento: 'ASIGNACION BOTAS NUEVAS (RECLUTAMIENTO)',
+            detalle: 'Asignación de botas nuevas en Reclutamiento (4 cuotas quincenales de $7.5 a tasa empresa)',
+            monto_bs: 0,
+            registrado_por: nombreReclutador,
+          },
+        ]);
+
+        await generarPDFActaDotacionBotas({
+          codigo_acta: `VIP-DOT-${Date.now().toString().slice(-6)}`,
+          fecha_entrega: new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }),
+          cedula: cedulaFormateada,
+          nombre_completo: `${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos}`,
+          cargo: cargoAsignado,
+          proyecto: proyectoAsignado,
+          talla_camisa: aspiranteAprobando.talla_camisa || 'M',
+          talla_pantalon: aspiranteAprobando.talla_pantalon || '32',
+          talla_botas: aspiranteAprobando.talla_botas || '41',
+          talla_gorra: aspiranteAprobando.talla_gorra || 'ÚNICA',
+          botas_nuevas: true,
+          monto_total_botas_usd: 30,
+          cuotas_botas: 4,
+          monto_cuota_usd: 7.5,
+          observaciones: 'Dotación inicial entregada por Reclutamiento y Selección',
+          entregado_por: nombreReclutador,
+        });
+      }
+
       await supabase.from('notifications').insert([
         {
           title: '🆕 Nuevo Aspirante Aprobado (Pendiente por Ingreso)',
-          message: `Reclutamiento (${nombreReclutador}) aprobó a ${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos} (${cedulaFormateada}) para ${proyectoAsignado} • Cargo: ${cargoAsignado} • Horario: ${turnoAsignado}.`,
+          message: `Reclutamiento (${nombreReclutador}) aprobó a ${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos} (${cedulaFormateada}) para ${proyectoAsignado} • Cargo: ${cargoAsignado} • Horario: ${turnoAsignado}${
+            botasNuevasReclutamiento ? ' • CON BOTAS NUEVAS (4 cuotas de $7.5)' : ''
+          }.`,
           type: 'nuevo_ingreso_reclutamiento',
           target_roles: ['analista', 'cecom', 'rrhh', 'directiva', 'administrador'],
           project_name: proyectoAsignado,
@@ -338,9 +365,12 @@ export default function ReclutamientoHome() {
 
       setMensaje({
         tipo: 'exito',
-        texto: `✅ ${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos} APROBADO en estatus PENDIENTE POR INGRESO para ${proyectoAsignado}. Notificación enviada a Analista y CECOM.`,
+        texto: `✅ ${aspiranteAprobando.nombres} ${aspiranteAprobando.apellidos} APROBADO en estatus PENDIENTE POR INGRESO para ${proyectoAsignado}${
+          botasNuevasReclutamiento ? ' con Acta PDF de Botas Nuevas generada' : ''
+        }.`,
       });
       setAspiranteAprobando(null);
+      setBotasNuevasReclutamiento(false);
       await consultarAspirantes();
     } catch (err: any) {
       setMensaje({
@@ -383,6 +413,7 @@ export default function ReclutamientoHome() {
       setProcesandoDecision(false);
     }
   };
+
   const enProceso = aspirantes.filter((a) => a.estatus_seleccion === 'EN PROCESO');
   const directorioFiltrado = aspirantes.filter((a) => {
     const q = filtroDirectorio.trim().toLowerCase();
@@ -393,7 +424,6 @@ export default function ReclutamientoHome() {
       String(a.apellidos || '').toLowerCase().includes(q)
     );
   });
-
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
       <div className="bg-white p-5 md:p-6 rounded-2xl shadow-sm border-l-4 border-violet-600 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1101,6 +1131,99 @@ export default function ReclutamientoHome() {
           </div>
         </form>
       )}
+      {pestana === 'VERIFICACION' && (
+        <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+          <h2 className="text-base font-bold text-slate-800 border-b border-slate-100 pb-3">
+            Candidatos en Proceso de Verificación ({enProceso.length})
+          </h2>
+
+          {cargando ? (
+            <p className="text-center text-slate-500 py-8 text-sm">Cargando candidatos...</p>
+          ) : enProceso.length === 0 ? (
+            <p className="text-center text-slate-500 py-8 text-sm">No hay candidatos pendientes por verificación.</p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {enProceso.map((asp) => (
+                <div key={asp.id} className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-base text-slate-800">
+                        {asp.nombres} {asp.apellidos}
+                      </span>
+                      <span className="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded font-bold">
+                        C.I. {asp.nacionalidad}-{asp.cedula}
+                      </span>
+                      <span className="text-xs text-slate-500">Tel: {asp.telefono_celular}</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-3 text-xs pt-1">
+                      <span
+                        className={`px-2.5 py-1 rounded-lg font-bold ${
+                          asp.entrevista_presencial === 'POSITIVA'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : asp.entrevista_presencial === 'NEGATIVA'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        Entrevista: {asp.entrevista_presencial}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg font-bold ${
+                          asp.evaluacion_psicotecnica === 'POSITIVA'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : asp.evaluacion_psicotecnica === 'NEGATIVA'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        Psicotécnica: {asp.evaluacion_psicotecnica}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => actualizarEtapaVerificacion(asp.id, 'entrevista_presencial', 'POSITIVA')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 cursor-pointer"
+                    >
+                      Entrevista +
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => actualizarEtapaVerificacion(asp.id, 'evaluacion_psicotecnica', 'POSITIVA')}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      Psicotécnica +
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAspiranteAprobando(asp);
+                        setBotasNuevasReclutamiento(false);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-black bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer"
+                    >
+                      Aprobar / Pre-Asignar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAspiranteRechazando(asp);
+                        setMotivoRechazo('');
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white hover:bg-red-700 cursor-pointer"
+                    >
+                      Rechazar
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {pestana === 'DIRECTORIO' && (
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
           <div className="relative">
@@ -1138,6 +1261,11 @@ export default function ReclutamientoHome() {
                     >
                       {asp.estatus_seleccion}
                     </span>
+                    {asp.botas_nuevas && (
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[11px] font-bold">
+                        🥾 Botas Nuevas (4 cuotas)
+                      </span>
+                    )}
                   </div>
                   {asp.proyecto_asignado && (
                     <p className="text-xs text-slate-600 mt-0.5">
@@ -1147,7 +1275,7 @@ export default function ReclutamientoHome() {
                   )}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => generarPDFFichaTecnica(asp, 'DESCARGAR')}
@@ -1162,13 +1290,39 @@ export default function ReclutamientoHome() {
                   >
                     <Printer size={13} /> Imprimir
                   </button>
+                  {asp.botas_nuevas && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        generarPDFActaDotacionBotas({
+                          codigo_acta: `VIP-DOT-${String(asp.cedula).slice(-4)}`,
+                          fecha_entrega: new Date().toLocaleDateString('es-VE', { timeZone: 'America/Caracas' }),
+                          cedula: `${asp.nacionalidad || 'V'}-${asp.cedula}`,
+                          nombre_completo: `${asp.nombres} ${asp.apellidos}`,
+                          cargo: asp.cargo_asignado || 'OFICIAL',
+                          proyecto: asp.proyecto_asignado || 'POR ASIGNAR',
+                          talla_camisa: asp.talla_camisa || 'M',
+                          talla_pantalon: asp.talla_pantalon || '32',
+                          talla_botas: asp.talla_botas || '41',
+                          talla_gorra: asp.talla_gorra || 'ÚNICA',
+                          botas_nuevas: true,
+                          monto_total_botas_usd: 30,
+                          cuotas_botas: 4,
+                          monto_cuota_usd: 7.5,
+                          entregado_por: nombreReclutador,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-600 text-white hover:bg-amber-700 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download size={13} /> Acta Botas
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         </div>
       )}
-
       {aspiranteAprobando && (
         <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
           <form
@@ -1246,6 +1400,23 @@ export default function ReclutamientoHome() {
                 </select>
               </div>
             </div>
+
+            <label className="flex items-start gap-3 p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={botasNuevasReclutamiento}
+                onChange={(e) => setBotasNuevasReclutamiento(e.target.checked)}
+                className="w-5 h-5 mt-0.5 accent-amber-600"
+              />
+              <div className="text-xs text-amber-950">
+                <div className="font-black uppercase">
+                  🥾 Asignar Botas Nuevas en Reclutamiento (4 Cuotas de $7.5)
+                </div>
+                <p className="text-amber-800 mt-0.5">
+                  Descargará el <strong>Acta PDF de Dotación</strong> lista para firma de puño y letra y activará las 4 cuotas en nómina al ingresar al proyecto.
+                </p>
+              </div>
+            </label>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
