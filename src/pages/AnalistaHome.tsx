@@ -39,6 +39,7 @@ const PROYECTOS_CON_JEFE_OP = ['ESTACIONAMIENTO CCCT', 'COMERCIO CCCT'];
 
 const ESTATUS_ASISTENTES = [
   'PRESENTE',
+  'PAGO DE GUARDIA',
   'SERVICIO ESPECIAL PROPIO',
   'SERVICIO ESPECIAL MIXTO',
   'SERVICIO ESPECIAL DIURNO/NOCTURNO',
@@ -102,6 +103,12 @@ export default function AnalistaHome() {
     fichaActual: any | null;
     movimientos: any[];
     asistencias: any[];
+    resumenFinanciero?: {
+      saldoPrestacionesBs: number;
+      descuentosActivosBs: number;
+      sancionesPendientesUsd: number;
+      amonestacionesTotal: number;
+    };
   } | null>(null);
 
   const [mensajeGlobal, setMensajeGlobal] = useState<{ tipo: 'exito' | 'error'; texto: string } | null>(null);
@@ -488,12 +495,61 @@ export default function AnalistaHome() {
         return;
       }
 
+      const cedNumSolo = cedulaLimpia.replace(/\D/g, '');
+      const { data: movsPrest } = await supabase
+        .from('prestaciones_movimientos')
+        .select('tipo_movimiento, monto_bs')
+        .ilike('cedula', `%${cedNumSolo}%`);
+
+      const saldoPrestacionesBs = (Array.isArray(movsPrest) ? movsPrest : []).reduce(
+        (acc, m: any) =>
+          String(m.tipo_movimiento || '').toUpperCase().includes('ANTICIPO')
+            ? acc - Number(m.monto_bs || 0)
+            : acc + Number(m.monto_bs || 0),
+        0
+      );
+
+      const { data: descActivos } = await supabase
+        .from('descuentos_cuotas_personal')
+        .select('moneda, monto_por_cuota, cuotas_totales, cuotas_pagadas')
+        .ilike('cedula', `%${cedNumSolo}%`)
+        .eq('estado', 'ACTIVO');
+
+      const descuentosActivosBs = (Array.isArray(descActivos) ? descActivos : []).reduce(
+        (acc, d: any) =>
+          acc +
+          (Number(d.cuotas_totales || 1) - Number(d.cuotas_pagadas || 0)) *
+            Number(d.monto_por_cuota || 0),
+        0
+      );
+
+      const { data: amonestList } = await supabase
+        .from('amonestaciones_personal')
+        .select('tipo_sancion, estatus, descontada_en_nomina, monto_usd')
+        .ilike('cedula_sancionado', `%${cedNumSolo}%`);
+
+      const listaAmon = Array.isArray(amonestList) ? amonestList : [];
+      const sancionesPendientesUsd = listaAmon
+        .filter(
+          (a: any) =>
+            a.tipo_sancion === 'SEVERA' &&
+            a.estatus === 'AUTORIZADA' &&
+            !a.descontada_en_nomina
+        )
+        .reduce((acc, a: any) => acc + Number(a.monto_usd || 5), 0);
+
       setResultadoCedula({
         cedula: fichaActual?.cedula || cedulaLimpia,
         nombreCompleto: nombreDetectado,
         fichaActual,
         movimientos: historialMovs || [],
         asistencias: historialAsist || [],
+        resumenFinanciero: {
+          saldoPrestacionesBs,
+          descuentosActivosBs,
+          sancionesPendientesUsd,
+          amonestacionesTotal: listaAmon.length,
+        },
       });
     } catch (err: any) {
       setErrorBusqueda('Error al consultar expediente: ' + (err?.message || 'Verifique conexión.'));
@@ -501,7 +557,6 @@ export default function AnalistaHome() {
       setBuscandoCedula(false);
     }
   };
-
   const guardarFechaIngresoPorAnalista = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resultadoCedula?.fichaActual || !fechaIngresoAnalistaInput) return;
@@ -1186,256 +1241,6 @@ export default function AnalistaHome() {
           )}
         </div>
       )}
-      {pestana === 'HISTORIAL_CEDULA' && (
-        <div className="space-y-5">
-          <form
-            onSubmit={consultarExpedientePorCedula}
-            className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Cédula de Identidad del Oficial *
-                </label>
-                <div className="relative">
-                  <Search size={18} className="absolute left-3.5 top-3 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={cedulaBusqueda}
-                    onChange={(e) => setCedulaBusqueda(e.target.value)}
-                    placeholder="Ej: V-20123456 o 20123456"
-                    className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Período Desde</label>
-                <input
-                  type="date"
-                  value={fechaDesdeCedula}
-                  onChange={(e) => setFechaDesdeCedula(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Período Hasta</label>
-                <input
-                  type="date"
-                  value={fechaHastaCedula}
-                  onChange={(e) => setFechaHastaCedula(e.target.value)}
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setFechaDesdeCedula('');
-                  setFechaHastaCedula('');
-                }}
-                className="text-xs text-slate-500 underline cursor-pointer"
-              >
-                Limpiar filtro de fechas (Ver todo desde su ingreso)
-              </button>
-
-              <button
-                type="submit"
-                disabled={buscandoCedula}
-                className="px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-teal-600 hover:bg-teal-700 shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                {buscandoCedula ? 'Consultando...' : 'Consultar Historial por Cédula'}
-              </button>
-            </div>
-          </form>
-
-          {errorBusqueda && (
-            <div className="p-4 rounded-xl text-sm border bg-red-50 border-red-200 text-red-800 flex items-center gap-2">
-              <AlertCircle size={18} />
-              <span>{errorBusqueda}</span>
-            </div>
-          )}
-
-          {resultadoCedula && (
-            <div className="space-y-5">
-              <div className="bg-white p-5 rounded-2xl shadow-sm border-l-4 border-teal-600 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-bold text-teal-600 uppercase">Expediente Individual</span>
-                    <h2 className="text-xl font-bold text-slate-800">{resultadoCedula.nombreCompleto}</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Cédula: <strong>{resultadoCedula.cedula}</strong>
-                      {resultadoCedula.fichaActual && (
-                        <>
-                          {' '}
-                          • Cargo: <strong>{resultadoCedula.fichaActual.cargo || 'OFICIAL'}</strong> • Proyecto:{' '}
-                          <strong>{resultadoCedula.fichaActual.proyecto}</strong> • Grupo{' '}
-                          <strong>{resultadoCedula.fichaActual.grupo}</strong> • Horario{' '}
-                          <strong>{resultadoCedula.fichaActual.turno || 'MIXTO'}</strong>
-                        </>
-                      )}
-                    </p>
-                    {resultadoCedula.fichaActual && (
-                      <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                        <span className="text-xs text-slate-600">
-                          Fecha de Ingreso:{' '}
-                          {resultadoCedula.fichaActual.fecha_ingreso ? (
-                            <strong>
-                              {new Date(resultadoCedula.fichaActual.fecha_ingreso).toLocaleDateString('es-VE')}
-                            </strong>
-                          ) : (
-                            <span className="text-amber-700 font-bold">Sin fecha registrada</span>
-                          )}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFechaIngresoAnalistaInput(
-                              resultadoCedula.fichaActual.fecha_ingreso
-                                ? new Date(resultadoCedula.fichaActual.fecha_ingreso).toLocaleDateString('en-CA')
-                                : hoyLocal
-                            );
-                            setEditandoFechaIngresoAnalista(!editandoFechaIngresoAnalista);
-                          }}
-                          className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 cursor-pointer"
-                        >
-                          Editar Fecha de Ingreso
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {resultadoCedula.fichaActual && (
-                    <span
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase self-start ${
-                        resultadoCedula.fichaActual.estado === 'ACTIVO'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-red-100 text-red-800'
-                      }`}
-                    >
-                      ESTATUS: {resultadoCedula.fichaActual.estado}
-                    </span>
-                  )}
-                </div>
-                {editandoFechaIngresoAnalista && resultadoCedula.fichaActual && (
-                  <form
-                    onSubmit={guardarFechaIngresoPorAnalista}
-                    className="bg-blue-50/60 p-3.5 rounded-xl border border-blue-200 flex flex-wrap items-center gap-3"
-                  >
-                    <label className="text-xs font-bold text-blue-900">Nueva Fecha de Ingreso:</label>
-                    <input
-                      type="date"
-                      required
-                      value={fechaIngresoAnalistaInput}
-                      onChange={(e) => setFechaIngresoAnalistaInput(e.target.value)}
-                      className="border border-blue-300 rounded-lg px-3 py-1.5 text-xs font-semibold bg-white"
-                    />
-                    <button
-                      type="submit"
-                      disabled={guardandoCambio}
-                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 cursor-pointer"
-                    >
-                      {guardandoCambio ? 'Guardando...' : 'Guardar Fecha'}
-                    </button>
-                  </form>
-                )}
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-                  <div className="bg-slate-50 p-3 rounded-xl">
-                    <div className="text-xs font-bold text-slate-500 uppercase">Guardias Presente</div>
-                    <div className="text-xl font-black text-emerald-700">
-                      {
-                        resultadoCedula.asistencias.filter((a) =>
-                          ESTATUS_ASISTENTES.includes(a.estatus)
-                        ).length
-                      }
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-xl">
-                    <div className="text-xs font-bold text-slate-500 uppercase">Apoyos / Serv. Esp.</div>
-                    <div className="text-xl font-black text-amber-700">
-                      {
-                        resultadoCedula.asistencias.filter((a) =>
-                          [
-                            'APOYO ENVIADO',
-                            'APOYO RECIBIDO',
-                            'SERVICIO ESPECIAL RECIBIDO',
-                            'SERVICIO ESPECIAL ENVIADO',
-                          ].includes(a.estatus)
-                        ).length
-                      }
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-xl">
-                    <div className="text-xs font-bold text-slate-500 uppercase">Traslados</div>
-                    <div className="text-xl font-black text-blue-700">
-                      {
-                        resultadoCedula.movimientos.filter(
-                          (m) =>
-                            m.tipo_movimiento === 'TRASLADO ENVIADO' ||
-                            m.tipo_movimiento === 'TRASLADO RECIBIDO'
-                        ).length
-                      }
-                    </div>
-                  </div>
-                  <div className="bg-slate-50 p-3 rounded-xl">
-                    <div className="text-xs font-bold text-slate-500 uppercase">Faltas / Salud / Vac.</div>
-                    <div className="text-xl font-black text-red-700">
-                      {
-                        resultadoCedula.asistencias.filter((a) =>
-                          ['FALTA INJUSTIFICADA', 'REPOSO MEDICO', 'BAJA POR SALUD', 'VACACIONES'].includes(
-                            a.estatus
-                          )
-                        ).length
-                      }
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
-                <h3 className="text-base font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-                  <ArrowRightLeft size={18} className="text-teal-600" /> Movimientos de Plantilla (
-                  {resultadoCedula.movimientos.length})
-                </h3>
-                {resultadoCedula.movimientos.map((mov) => (
-                  <div key={mov.id} className="py-2.5 border-b border-slate-100 text-xs flex justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-slate-800">{mov.tipo_movimiento}</span> ({mov.cargo || 'OFICIAL'} •{' '}
-                      {mov.turno || 'MIXTO'}) • <strong>{mov.proyecto}</strong>
-                      {mov.proyecto_relacionado ? ` ↔ ${mov.proyecto_relacionado}` : ''}
-                      {mov.observacion ? ` • ${mov.observacion}` : ''}
-                    </div>
-                    <span className="text-slate-400">{new Date(mov.created_at).toLocaleString('es-VE')}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
-                <h3 className="text-base font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
-                  <CheckCircle2 size={18} className="text-blue-600" /> Asistencias y Apoyos (
-                  {resultadoCedula.asistencias.length})
-                </h3>
-                {resultadoCedula.asistencias.map((asist) => (
-                  <div key={asist.id} className="py-2.5 border-b border-slate-100 text-xs flex justify-between gap-2">
-                    <div>
-                      <strong>{asist.fecha}</strong> • Entrada: <strong>{asist.hora_entrada || '--:--'}</strong> •{' '}
-                      <strong>{asist.proyecto}</strong> ({asist.cargo || 'OFICIAL'} • {asist.turno})
-                      {asist.proyecto_apoyo ? ` → ${asist.proyecto_apoyo}` : ''}
-                      {asist.observacion ? ` • ${asist.observacion}` : ''}
-                    </div>
-                    <span className="font-bold text-slate-800">{asist.estatus}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
       {registroEditando && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <form
@@ -1458,6 +1263,7 @@ export default function AnalistaHome() {
                   className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold"
                 >
                   <option value="PRESENTE">PRESENTE</option>
+                  <option value="PAGO DE GUARDIA">PAGO DE GUARDIA</option>
                   <option value="SERVICIO ESPECIAL MIXTO">S.E MIXTO</option>
                   <option value="SERVICIO ESPECIAL DIURNO/NOCTURNO">S.E DIURNO/NOCTURNO</option>
                   <option value="SERVICIO ESPECIAL PROPIO">SERVICIO ESPECIAL PROPIO</option>
@@ -1490,6 +1296,7 @@ export default function AnalistaHome() {
                 </select>
               </div>
             </div>
+
             {puedeEditarHoraDirectiva && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
