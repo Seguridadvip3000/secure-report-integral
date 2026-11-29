@@ -294,13 +294,13 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
           }
         );
 
-        if (resp.ok) {
-          const dataJson = await resp.json();
-          textoRespuestaIA = dataJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          if (textoRespuestaIA) break;
-        }
-      } catch {}
-    }
+     const dataJson = await resp.json();
+     if (resp.ok) {
+       textoRespuestaIA = dataJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+       if (textoRespuestaIA) break;
+     } else {
+       console.error(`Error Gemini (${modelo}):`, dataJson?.error?.message || resp.status);
+     }
 
     let parsed: any = {
       respuesta:
