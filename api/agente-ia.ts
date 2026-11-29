@@ -274,24 +274,26 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
 
     for (const modelo of modelos) {
       try {
-        const resp = await fetch(
-          'https://googleapis.com' + modelo + ':generateContent',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': geminiApiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
-              contents: [{ role: 'user', parts: [{ text: promptUsuario }] }],
-              generationConfig: {
-                temperature: 0.25,
-                responseMimeType: 'application/json',
-              },
-            }),
-          }
+        const urlGemini = new URL(
+          `/v1beta/models/${modelo}:generateContent`,
+          'https://googleapis.com'
         );
+
+        const resp = await fetch(urlGemini.toString(), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiApiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
+            contents: [{ role: 'user', parts: [{ text: promptUsuario }] }],
+            generationConfig: {
+              temperature: 0.25,
+              responseMimeType: 'application/json',
+            },
+          }),
+        });
 
         const dataJson = await resp.json();
         if (resp.ok) {
