@@ -268,22 +268,22 @@ Relato o dictado del usuario: "${mensaje}".
 Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad en tercera persona, claro, cronológico y profesional. Devuelve el objeto JSON con "reporte_estructurado" completo.`
         : `CONTEXTO OPERATIVO EN TIEMPO REAL:\n${contextoVivo}\nORDEN O CONSULTA DEL USUARIO:\n"${mensaje}"`;
 
-    const modelos = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+    const modelos = ['gemini-2.5-flash', 'gemini-2.0-flash'];
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
 
     for (const modelo of modelos) {
       try {
-        const urlGemini = new URL(
-          `/v1beta/models/${modelo}:generateContent`,
-          'https://googleapis.com'
-        );
+        const endpoint =
+          'https://googleapis.com' +
+          modelo +
+          ':generateContent?key=' +
+          encodeURIComponent(geminiApiKey);
 
-        const resp = await fetch(urlGemini.toString(), {
+        const resp = await fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-goog-api-key': geminiApiKey,
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
@@ -295,7 +295,15 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
           }),
         });
 
-        const dataJson = await resp.json();
+        const rawText = await resp.text();
+        let dataJson: any = null;
+        try {
+          dataJson = JSON.parse(rawText);
+        } catch {
+          ultimoErrorGemini = `${modelo}: HTTP ${resp.status} (Respuesta HTML/No-JSON)`;
+          continue;
+        }
+
         if (resp.ok) {
           const primerCandidato = Array.isArray(dataJson?.candidates) ? dataJson.candidates.at(0) : null;
           const primeraParte = Array.isArray(primerCandidato?.content?.parts)
