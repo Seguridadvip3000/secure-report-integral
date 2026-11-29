@@ -13,6 +13,10 @@ import {
   Upload,
   AlertCircle,
   FileText,
+  Mic,
+  MicOff,
+  Sparkles,
+  Wand2,
 } from 'lucide-react';
 
 const DEFAULT_LOCATION = {
@@ -41,7 +45,7 @@ export default function NewReport() {
     : [];
   const esAsignadoFijo =
     (rolUsuario === 'lider' || rolUsuario === 'supervisor') && proyectosUsuario.length === 1;
-  const proyectoFijo = esAsignadoFijo ? proyectosUsuario : (currentUser as any)?.proyecto_id || '';
+  const proyectoFijo = esAsignadoFijo ? proyectosUsuario[0] : (currentUser as any)?.proyecto_id || '';
 
   useEffect(() => {
     const interval = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -65,6 +69,12 @@ export default function NewReport() {
   const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; address?: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const [relatoInformal, setRelatoInformal] = useState('');
+  const [redactandoConMatthi, setRedactandoConMatthi] = useState(false);
+  const [escuchandoReporteVoz, setEscuchandoReporteVoz] = useState(false);
+  const [datosFaltantesMatthi, setDatosFaltantesMatthi] = useState<string[]>([]);
+  const recognitionReporteRef = useRef<any>(null);
+
   useEffect(() => {
     const recibirFotosNativas = (event: MessageEvent) => {
       try {
@@ -84,6 +94,94 @@ export default function NewReport() {
     };
   }, []);
 
+  const iniciarDictadoReporteVoz = () => {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert('Tu navegador no soporta dictado por voz. Escribe o pega el borrador en el cuadro de texto.');
+      return;
+    }
+
+    if (escuchandoReporteVoz) {
+      recognitionReporteRef.current?.stop();
+      setEscuchandoReporteVoz(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'es-VE';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => setEscuchandoReporteVoz(true);
+    recognition.onend = () => setEscuchandoReporteVoz(false);
+    recognition.onerror = () => setEscuchandoReporteVoz(false);
+    recognition.onresult = (event: any) => {
+      const transcripcion = event.results?.[0]?.[0]?.transcript || '';
+      if (transcripcion) {
+        const nuevoRelato = relatoInformal
+          ? `${relatoInformal} ${transcripcion}`
+          : transcripcion;
+        setRelatoInformal(nuevoRelato);
+        redactarNovedadConMatthi(nuevoRelato);
+      }
+    };
+
+    recognitionReporteRef.current = recognition;
+    recognition.start();
+  };
+
+  const redactarNovedadConMatthi = async (textoOverride?: string) => {
+    const textoBase = (textoOverride ?? (relatoInformal.trim() || form.desarrollo)).trim();
+    if (!textoBase || redactandoConMatthi) return;
+
+    setRedactandoConMatthi(true);
+    setDatosFaltantesMatthi([]);
+
+    try {
+      const instruccionCompleta = `Corrige todos los errores ortográficos, de acentuación, puntuación y gramática. Convierte este borrador o transcripción de voz en una minuta técnica de seguridad corporativa en tercera persona, clara, cronológica y formal, sin perder ningún dato, hora, placa, cédula o nombre:\n\n"${textoBase}"`;
+
+      const resp = await fetch('/api/agente-ia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          modo: 'REDACTAR_REPORTE',
+          mensaje: instruccionCompleta,
+          usuario: currentUser,
+          rutaActual: '/crear-reporte',
+          datosFormulario: {
+            proyecto: form.proyecto,
+            tipoNovedad: form.tituloNovedad,
+          },
+        }),
+      });
+
+      const data = await resp.json();
+      if (data?.reporte_estructurado) {
+        const { titulo_sugerido, desarrollo_formal, datos_faltantes } = data.reporte_estructurado;
+        setForm((prev) => ({
+          ...prev,
+          tituloNovedad: prev.tituloNovedad || 'OTRA:',
+          tituloManual:
+            !prev.tituloNovedad || prev.tituloNovedad === 'OTRA:'
+              ? titulo_sugerido || prev.tituloManual
+              : prev.tituloManual,
+          desarrollo: desarrollo_formal || prev.desarrollo,
+        }));
+        setErrors((prev) => ({ ...prev, desarrollo: '', tituloManual: '', tituloNovedad: '' }));
+        if (Array.isArray(datos_faltantes) && datos_faltantes.length > 0) {
+          setDatosFaltantesMatthi(datos_faltantes);
+        }
+      } else if (data?.respuesta) {
+        setForm((prev) => ({ ...prev, desarrollo: data.respuesta }));
+        setErrors((prev) => ({ ...prev, desarrollo: '' }));
+      }
+    } catch {
+      alert('No se pudo conectar con Matthi en este momento. Verifica tu señal e intenta de nuevo.');
+    } finally {
+      setRedactandoConMatthi(false);
+    }
+  };
   const esOtroTitulo = form.tituloNovedad === 'OTRA:' || form.tituloNovedad.toUpperCase() === 'OTRO';
 
   const validate = () => {
@@ -153,6 +251,7 @@ export default function NewReport() {
       );
     });
   };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate() || !currentUser) return;
@@ -230,6 +329,8 @@ export default function NewReport() {
                   tituloManual: '',
                   desarrollo: '',
                 });
+                setRelatoInformal('');
+                setDatosFaltantesMatthi([]);
                 setEvidencias([]);
                 setGpsLocation(null);
                 setGpsUsedDefault(false);
@@ -356,14 +457,88 @@ export default function NewReport() {
               </div>
             )}
           </div>
+
+          <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white rounded-xl p-4 border border-amber-400/50 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <img
+                  src="/matthi-avatar.png"
+                  alt="Matthi"
+                  onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
+                  className="w-8 h-8 rounded-full border border-amber-400 object-cover"
+                />
+                <div>
+                  <h3 className="text-xs font-black uppercase text-amber-300 flex items-center gap-1">
+                    Redactor y Corrector Técnico Matthi <Sparkles size={13} />
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Pega el texto borrador de la novedad o díctalo por voz: Matthi corrige ortografía, gramática y le da formato técnico
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={iniciarDictadoReporteVoz}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  escuchandoReporteVoz
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                }`}
+              >
+                {escuchandoReporteVoz ? <MicOff size={15} /> : <Mic size={15} />}
+                {escuchandoReporteVoz ? 'Detener Voz' : 'Dictar por Voz'}
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <textarea
+                rows={3}
+                value={relatoInformal}
+                onChange={(e) => setRelatoInformal(e.target.value)}
+                placeholder="Pega aquí el texto o minuta informal de la novedad..."
+                className="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400 resize-y"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={!relatoInformal.trim() || redactandoConMatthi}
+                  onClick={() => redactarNovedadConMatthi()}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-40 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Wand2 size={14} />
+                  {redactandoConMatthi ? 'Corrigiendo y redactando...' : 'Corregir Ortografía y Redactar Minuta Formal'}
+                </button>
+              </div>
+            </div>
+
+            {datosFaltantesMatthi.length > 0 && (
+              <div className="bg-amber-500/20 border border-amber-400/50 rounded-lg p-2.5 text-[11px] text-amber-200">
+                <strong>Sugerencia de Matthi:</strong> Considera completar en la minuta: {datosFaltantesMatthi.join(', ')}.
+              </div>
+            )}
+          </div>
           <div>
-            <label className="text-sm font-medium text-slate-700 mb-1.5 block">
-              Desarrollo de la Novedad *
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="text-sm font-medium text-slate-700">
+                Desarrollo de la Novedad (Minuta Formal) *
+              </label>
+              {form.desarrollo.trim() && (
+                <button
+                  type="button"
+                  disabled={redactandoConMatthi}
+                  onClick={() => redactarNovedadConMatthi(form.desarrollo)}
+                  className="text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <Wand2 size={12} />
+                  {redactandoConMatthi ? 'Corrigiendo...' : 'Pulir Ortografía y Formato Técnico'}
+                </button>
+              )}
+            </div>
             <textarea
               value={form.desarrollo}
               onChange={e => handleChange('desarrollo', e.target.value)}
-              placeholder="Describa detalladamente lo sucedido..."
+              placeholder="Aquí aparecerá la minuta redactada con formato técnico o puedes escribir directamente..."
               rows={6}
               className={`w-full px-4 py-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none ${
                 errors.desarrollo ? 'border-red-300 bg-red-50' : 'border-slate-200'

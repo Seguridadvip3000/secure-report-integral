@@ -1,0 +1,530 @@
+import { useState, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
+import {
+  Send,
+  X,
+  Mic,
+  MicOff,
+  Volume2,
+  VolumeX,
+  AlertTriangle,
+  Sparkles,
+  CheckCircle2,
+  Navigation,
+  BellRing,
+  ShieldCheck,
+} from 'lucide-react';
+
+interface MensajeChat {
+  id: string;
+  emisor: 'usuario' | 'matthi';
+  texto: string;
+  accion?: {
+    tipo:
+      | 'ENVIAR_COMUNICACION'
+      | 'ENVIAR_NOTIFICACION'
+      | 'REGISTRAR_EGRESO_ASISTENCIA'
+      | 'ANULAR_GUARDIA_EXTRA'
+      | 'NAVEGAR';
+    titulo_boton: string;
+    payload: any;
+  } | null;
+  accionCompletada?: boolean;
+}
+
+interface AlertaProactiva {
+  nivel: 'critica' | 'advertencia';
+  titulo: string;
+  detalle: string;
+  ruta: string;
+}
+
+export default function AgenteIAChat() {
+  const { currentUser } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [abierto, setAbierto] = useState(false);
+  const [inputTexto, setInputTexto] = useState('');
+  const [cargando, setCargando] = useState(false);
+  const [escuchandoVoz, setEscuchandoVoz] = useState(false);
+  const [vozActiva, setVozActiva] = useState(true);
+  const [avatarError, setAvatarError] = useState(false);
+  const [alertas, setAlertas] = useState<AlertaProactiva[]>([]);
+  const [mensajes, setMensajes] = useState<MensajeChat[]>([]);
+
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<any>(null);
+
+  const rol = String(currentUser?.role || 'lider').toLowerCase();
+  const nombreUsuario = currentUser?.nombre_completo || currentUser?.username || 'Compañero';
+
+  const hablarConVozMasculina = (texto: string) => {
+    if (!vozActiva || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const limpio = texto.replace(/[*#_`🚨⚠️✅⚖️🔒✨]/g, '').trim();
+      const utterance = new SpeechSynthesisUtterance(limpio);
+      utterance.lang = 'es-ES';
+      utterance.rate = 1.02;
+      utterance.pitch = 0.85;
+
+      const voces = window.speechSynthesis.getVoices();
+      const vocesEs = voces.filter((v) => v.lang.toLowerCase().startsWith('es'));
+      const vozMasculina =
+        vocesEs.find((v) =>
+          /pablo|jorge|diego|carlos|miguel|raul|alvaro|enrique|male|man|hombre/i.test(v.name)
+        ) || vocesEs[0];
+
+      if (vozMasculina) utterance.voice = vozMasculina;
+      window.speechSynthesis.speak(utterance);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+    }
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [mensajes, abierto]);
+
+  const ejecutarAuditoriaSilenciosa = async () => {
+    if (!currentUser) return;
+    try {
+      const resp = await fetch('/api/agente-ia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          modo: 'AUDITORIA_SILENCIOSA',
+          usuario: currentUser,
+          rutaActual: location.pathname,
+        }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data.alertas)) {
+          setAlertas(data.alertas);
+        }
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    ejecutarAuditoriaSilenciosa();
+    const timer = setInterval(ejecutarAuditoriaSilenciosa, 60000);
+    return () => clearInterval(timer);
+  }, [currentUser?.id, location.pathname]);
+
+  useEffect(() => {
+    if (abierto && mensajes.length === 0) {
+      const saludo = `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas de cualquier función, enviar comunicaciones entre áreas, auditar novedades o redactar reportes. ¿Qué necesitas que hagamos?`;
+      setMensajes([{ id: 'bienvenida', emisor: 'matthi', texto: saludo }]);
+      hablarConVozMasculina(saludo);
+    }
+  }, [abierto]);
+  const iniciarDictadoVoz = () => {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert('Tu navegador no soporta dictado por voz. Escribe tu orden o consulta abajo.');
+      return;
+    }
+
+    if (escuchandoVoz) {
+      recognitionRef.current?.stop();
+      setEscuchandoVoz(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'es-VE';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => setEscuchandoVoz(true);
+    recognition.onend = () => setEscuchandoVoz(false);
+    recognition.onerror = () => setEscuchandoVoz(false);
+    recognition.onresult = (event: any) => {
+      const transcripcion = event.results?.[0]?.[0]?.transcript || '';
+      if (transcripcion) {
+        setInputTexto(transcripcion);
+        enviarMensajeAMatthi(transcripcion);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const respuestaContingenciaLocal = (texto: string): string => {
+    const q = texto.toLowerCase();
+    if (q.includes('grupo') || q.includes('rotacion') || q.includes('turno')) {
+      return 'En respaldo local: MIXTO rota entre Grupos A, B y C. 24X24 y 48X48 rotan entre Grupos A y B. Para migrar a un oficial entra a Asistencia, Plantilla General, botón OTRO y selecciona CAMBIO DE GRUPO.';
+    }
+    if (q.includes('bota') || q.includes('cuota')) {
+      return 'Las botas nuevas cuestan $30 descontados en 4 cuotas quincenales de $7.50 a tasa empresa. Si el oficial egresa y devuelve las botas en buen estado, se exonera el saldo pendiente.';
+    }
+    if (q.includes('hombre vivo') || q.includes('sirena') || q.includes('alarma')) {
+      return 'El Control Hombre Vivo funciona de 8:00 p. m. a 6:00 a. m. Si el supervisor no confirma en 5 minutos, suena la alarma estridente en CECOM hasta que el operador confirme comunicación directa.';
+    }
+    return 'Estoy en respaldo local por señal débil. Puedo guiarte sobre turnos, botas, faltas Art. 79 LOTTT, Hombre Vivo o uso de cada módulo.';
+  };
+
+  const enviarMensajeAMatthi = async (textoDirecto?: string) => {
+    const textoEnviar = (textoDirecto ?? inputTexto).trim();
+    if (!textoEnviar || cargando) return;
+
+    const nuevoMsgUsuario: MensajeChat = {
+      id: `u-${Date.now()}`,
+      emisor: 'usuario',
+      texto: textoEnviar,
+    };
+
+    setMensajes((prev) => [...prev, nuevoMsgUsuario]);
+    setInputTexto('');
+    setCargando(true);
+
+    try {
+      const resp = await fetch('/api/agente-ia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          modo: 'CHAT',
+          mensaje: textoEnviar,
+          usuario: currentUser,
+          rutaActual: location.pathname,
+        }),
+      });
+
+      if (!resp.ok) throw new Error('Error de red');
+      const data = await resp.json();
+
+      if (Array.isArray(data.alertas)) setAlertas(data.alertas);
+
+      const textoRespuesta = data.respuesta || respuestaContingenciaLocal(textoEnviar);
+      setMensajes((prev) => [
+        ...prev,
+        {
+          id: `m-${Date.now()}`,
+          emisor: 'matthi',
+          texto: textoRespuesta,
+          accion: data.accion_sugerida || null,
+        },
+      ]);
+      hablarConVozMasculina(textoRespuesta);
+    } catch {
+      const fallback = respuestaContingenciaLocal(textoEnviar);
+      setMensajes((prev) => [
+        ...prev,
+        { id: `m-${Date.now()}`, emisor: 'matthi', texto: fallback },
+      ]);
+      hablarConVozMasculina(fallback);
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const ejecutarAccionSugerida = async (msgId: string, accion: NonNullable<MensajeChat['accion']>) => {
+    try {
+      const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+      const payload = accion.payload || {};
+
+      if (accion.tipo === 'NAVEGAR' && payload.ruta) {
+        navigate(payload.ruta);
+        setAbierto(false);
+        return;
+      }
+
+      if (
+        accion.tipo === 'ENVIAR_COMUNICACION' ||
+        accion.tipo === 'ENVIAR_NOTIFICACION' ||
+        accion.tipo === 'REGISTRAR_EGRESO_ASISTENCIA' ||
+        accion.tipo === 'ANULAR_GUARDIA_EXTRA'
+      ) {
+        await supabase.from('notifications').insert([
+          {
+            title: payload.titulo || 'Comunicado Operativo — Matthi IA',
+            message: `${payload.mensaje || ''} (Emitido por ${nombreUsuario} vía Matthi IA)`,
+            body: `${payload.mensaje || ''} (Emitido por ${nombreUsuario} vía Matthi IA)`,
+            type: 'comunicado_matthi_ia',
+            target_roles: payload.roles_destino || ['analista', 'operaciones'],
+            target_project: payload.proyecto || null,
+            project_name: payload.proyecto || null,
+            is_read: false,
+          },
+        ]);
+
+        if (accion.tipo === 'ANULAR_GUARDIA_EXTRA' && payload.cedula_oficial) {
+          await supabase
+            .from('asistencias_diarias_oficiales')
+            .update({
+              estatus: 'DESCANSO',
+              observacion: `Redoble/Pago de guardia dejado sin efecto por ${nombreUsuario} vía Matthi IA`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('fecha', hoyLocal)
+            .ilike('cedula', `%${String(payload.cedula_oficial).replace(/\D/g, '')}%`);
+        }
+
+        await supabase.from('historial_agente_ia').insert([
+          {
+            usuario_id: currentUser?.id || null,
+            nombre_usuario: nombreUsuario,
+            rol_usuario: rol,
+            proyecto: payload.proyecto || 'GLOBAL',
+            pantalla_actual: location.pathname,
+            tipo_interaccion: 'ACCION_EJECUTADA',
+            mensaje_usuario: `Confirmó acción: ${accion.titulo_boton}`,
+            respuesta_agente: payload.mensaje || 'Acción ejecutada correctamente.',
+            accion_ejecutada: accion.tipo,
+          },
+        ]);
+      }
+
+      setMensajes((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
+      );
+      const confirmacion = `Listo ${nombreUsuario}, la comunicación y el registro se ejecutaron de inmediato.`;
+      setMensajes((prev) => [
+        ...prev,
+        { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `✅ ${confirmacion}` },
+      ]);
+      hablarConVozMasculina(confirmacion);
+    } catch (err: any) {
+      alert('No se pudo ejecutar la acción: ' + (err?.message || 'Error de conexión.'));
+    }
+  };
+  if (!currentUser) return null;
+
+  const sugerenciasRapidas = ['directiva', 'administrador', 'admin', 'operaciones'].includes(rol)
+    ? [
+        'Genera el Parte Gerencial de hoy',
+        'Audita fallas y faltas Art. 79 LOTTT',
+        '¿Qué comunicaciones se han enviado?',
+      ]
+    : [
+        'Notifica al cliente plantilla completa',
+        '¿Cómo funciona esta pantalla?',
+        'Audita mi proyecto ahora',
+      ];
+
+  return (
+    <>
+      {!abierto && (
+        <button
+          type="button"
+          onClick={() => setAbierto(true)}
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-3 bg-slate-900 hover:bg-slate-800 text-white pl-2 pr-4 py-2 rounded-full shadow-2xl border-2 border-amber-400 transition-all hover:scale-105 active:scale-95 cursor-pointer group"
+        >
+          <div className="relative w-11 h-11 rounded-full overflow-hidden bg-blue-900 border-2 border-amber-300 flex items-center justify-center shrink-0">
+            {!avatarError ? (
+              <img
+                src="/matthi-avatar.png"
+                alt="Matthi IA"
+                onError={() => setAvatarError(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <ShieldCheck size={22} className="text-amber-300" />
+            )}
+            {alertas.length > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-[10px] font-black flex items-center justify-center animate-bounce">
+                {alertas.length}
+              </span>
+            )}
+          </div>
+          <div className="text-left">
+            <div className="text-xs font-black tracking-wide text-amber-300 flex items-center gap-1">
+              Pregúntale a Matthi <Sparkles size={12} />
+            </div>
+            <div className="text-[10px] text-slate-300">
+              {alertas.length > 0
+                ? `${alertas.length} alerta(s) detectada(s)`
+                : 'Copiloto Operativo y Soporte'}
+            </div>
+          </div>
+        </button>
+      )}
+
+      {abierto && (
+        <div className="fixed bottom-4 right-4 z-50 w-[94vw] max-w-md h-[82vh] max-h-[640px] bg-white rounded-2xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden">
+          <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white p-3.5 flex items-center justify-between border-b border-amber-400/40">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-full overflow-hidden border-2 border-amber-400 bg-blue-900 flex items-center justify-center shrink-0">
+                {!avatarError ? (
+                  <img
+                    src="/matthi-avatar.png"
+                    alt="Matthi"
+                    onError={() => setAvatarError(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ShieldCheck size={20} className="text-amber-300" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-amber-300 flex items-center gap-1.5">
+                  Matthi • Copiloto VIP 3000
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  Órdenes Directas, Auditoría y Soporte
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (vozActiva) window.speechSynthesis?.cancel();
+                  setVozActiva(!vozActiva);
+                }}
+                title={vozActiva ? 'Silenciar voz de Matthi' : 'Activar voz masculina de Matthi'}
+                className={`p-2 rounded-lg text-xs cursor-pointer ${
+                  vozActiva ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {vozActiva ? <Volume2 size={16} /> : <VolumeX size={16} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  window.speechSynthesis?.cancel();
+                  setAbierto(false);
+                }}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-red-600 text-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          {alertas.length > 0 && (
+            <div className="bg-amber-50 border-b border-amber-200 p-2.5 max-h-28 overflow-y-auto space-y-1.5">
+              <div className="text-[10px] font-black text-amber-900 uppercase flex items-center gap-1">
+                <AlertTriangle size={12} className="text-red-600" /> Auditoría Proactiva ({alertas.length} hallazgo(s)):
+              </div>
+              {alertas.map((al, i) => (
+                <div
+                  key={i}
+                  onClick={() => {
+                    navigate(al.ruta);
+                    setAbierto(false);
+                  }}
+                  className="text-[11px] bg-white border border-amber-300 rounded-lg p-2 cursor-pointer hover:bg-amber-100/70"
+                >
+                  <div className="font-bold text-slate-900">{al.titulo}</div>
+                  <div className="text-slate-600 text-[10px]">{al.detalle}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50">
+            {mensajes.map((m) => (
+              <div
+                key={m.id}
+                className={`flex flex-col ${m.emisor === 'usuario' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm whitespace-pre-line ${
+                    m.emisor === 'usuario'
+                      ? 'bg-blue-600 text-white rounded-br-none'
+                      : 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'
+                  }`}
+                >
+                  {m.texto}
+                </div>
+
+                {m.accion && (
+                  <div className="mt-1.5">
+                    {m.accionCompletada ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-lg border border-emerald-200">
+                        <CheckCircle2 size={13} /> Acción Ejecutada
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => ejecutarAccionSugerida(m.id, m.accion!)}
+                        className="inline-flex items-center gap-1.5 text-xs font-black bg-amber-500 hover:bg-amber-600 text-slate-950 px-3.5 py-1.5 rounded-xl shadow cursor-pointer"
+                      >
+                        {m.accion.tipo === 'NAVEGAR' ? (
+                          <Navigation size={13} />
+                        ) : (
+                          <BellRing size={13} />
+                        )}
+                        {m.accion.titulo_boton}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {cargando && (
+              <div className="text-xs text-slate-500 italic flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" /> Matthi está procesando...
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          <div className="px-3 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto">
+            {sugerenciasRapidas.map((sug) => (
+              <button
+                key={sug}
+                type="button"
+                onClick={() => enviarMensajeAMatthi(sug)}
+                className="shrink-0 text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 px-2.5 py-1 rounded-full border border-slate-200 cursor-pointer"
+              >
+                {sug}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              enviarMensajeAMatthi();
+            }}
+            className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2"
+          >
+            <button
+              type="button"
+              onClick={iniciarDictadoVoz}
+              title="Hablar con Matthi por micrófono"
+              className={`p-2.5 rounded-xl cursor-pointer transition-all ${
+                escuchandoVoz
+                  ? 'bg-red-600 text-white animate-pulse'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+              }`}
+            >
+              {escuchandoVoz ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
+
+            <input
+              type="text"
+              value={inputTexto}
+              onChange={(e) => setInputTexto(e.target.value)}
+              placeholder={escuchandoVoz ? 'Escuchando tu orden...' : 'Pregúntale a Matthi...'}
+              className="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+
+            <button
+              type="submit"
+              disabled={!inputTexto.trim() || cargando}
+              className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-40 cursor-pointer"
+            >
+              <Send size={18} />
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}

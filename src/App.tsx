@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ReportProvider } from './context/ReportContext';
 import { notificationService } from './services/notificationService';
 import Sidebar from './components/Sidebar';
+import AgenteIAChat from './components/AgenteIAChat';
 
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const LiderHome = lazy(() => import('./pages/LiderHome'));
@@ -411,6 +412,7 @@ function Layout() {
           </div>
         )}
         <Outlet />
+       <AgenteIAChat />
       </main>
     </div>
   );
