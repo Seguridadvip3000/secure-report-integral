@@ -234,7 +234,7 @@ Relato o dictado del usuario: "${mensaje}".
 Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad en tercera persona, claro, cronológico y profesional. Devuelve el objeto JSON con "reporte_estructurado" completo.`
         : `CONTEXTO OPERATIVO EN TIEMPO REAL:\n${contextoVivo}\nORDEN O CONSULTA DEL USUARIO:\n"${mensaje}"`;
 
-    const modelos = ['gemini-3.8-flash', 'gemini-flash-latest'];
+    const modelos = ['gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
     const barra = String.fromCharCode(47);
