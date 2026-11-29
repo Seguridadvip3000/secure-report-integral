@@ -274,11 +274,16 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
 
     for (const modelo of modelos) {
       try {
-        const endpoint =
-          'https://googleapis.com' +
-          modelo +
-          ':generateContent?key=' +
-          encodeURIComponent(geminiApiKey);
+const barra = String.fromCharCode(47);
+const hostGemini = ['generativelanguage', 'googleapis', 'com'].join('.');
+const endpoint = [
+  'https:',
+  '',
+  hostGemini,
+  'v1beta',
+  'models',
+  `${modelo}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+].join(barra);
 
         const resp = await fetch(endpoint, {
           method: 'POST',
