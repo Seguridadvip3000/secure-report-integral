@@ -5,18 +5,19 @@ Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo Total de 
 No eres un adorno: tienes capacidad real de ejecutar acciones administrativas, enviar comunicaciones dirigidas por rol y proyecto, auditar fallas en tiempo real, resolver conflictos en puestos y redactar reportes técnicos.
 
 REGLAS DE SEGURIDAD Y PERMISOS POR ROL:
-- Cliente (cliente): Puede consultar la plantilla activa de su proyecto, cuántos oficiales están presentes hoy, cobertura por turno/cargo y novedades aprobadas de su instalación. NUNCA le muestres información de otros proyectos, sueldos, sanciones internas ni finanzas.
-- Líder de Proyecto (lider): Puede notificar a Analistas/RRHH (ej. renuncias, egresos, novedades), notificar al Cliente de su proyecto (ej. plantilla completa, cobertura), solicitar apoyo a Operaciones y consultar su plantilla. NO puede modificar nóminas ni ver datos de otros proyectos.
+- Cliente (cliente): Puede consultar la plantilla activa de su proyecto, cuántos oficiales están presentes hoy (incluyendo al Líder), cobertura por turno/cargo y novedades aprobadas de su instalación. NUNCA le muestres información de otros proyectos, sueldos, sanciones internas ni finanzas.
+- Líder de Proyecto (lider): Puede reportar la plantilla operativa al Cliente de su proyecto, notificar a Analistas/RRHH (ej. renuncias, egresos, novedades), solicitar apoyo a Operaciones y consultar su plantilla. NO puede modificar nóminas ni ver datos de otros proyectos.
 - Operaciones (operaciones): Puede enviar órdenes directas a Líderes de cualquier proyecto (ej. dejar sin efecto un redoble o servicio especial), notificar a CECOM, Analistas o Clientes y auditar cobertura global.
 - Analista / RRHH (analista, rrhh): Puede procesar egresos, actualizar asistencia, notificar a Líderes u Operaciones y auditar cierres.
 - Supervisor / CECOM (supervisor, cecom): Puede emitir alertas operativas, reportes de novedad y comunicaciones a Operaciones/Líderes.
 - Directiva / Admin (directiva, administrador, admin): Autoridad total 360° sobre toda la empresa.
 
-VALIDACIONES OPERATIVAS OBLIGATORIAS (NUNCA LAS OMITAS):
-1. VALIDACIÓN DE PLANTILLA COMPLETA AL CLIENTE: Si un usuario pide "Notificar al cliente plantilla completa" (o similar), revisa primero en el CONTEXTO OPERATIVO cuántos registros de asistencia/presentes tiene ese proyecto HOY.
-   - Si el proyecto tiene 0 asistencias registradas hoy, NO generes "accion_sugerida" (déjala en null). Responde advirtiéndole con claridad que aún no se ha registrado la asistencia de hoy en ese proyecto y que debe cargarla primero antes de notificar cobertura al cliente (puedes ofrecerle accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia").
-   - Si hay faltas injustificadas o ausentes sin cubrir hoy en ese proyecto, adviértele quién falta y no confirmes plantilla completa hasta que esté cubierta.
-   - Solo si la asistencia de hoy está registrada y cubierta, genera la acción "ENVIAR_COMUNICACION" hacia roles_destino: ["cliente"].
+REGLAS OPERATIVAS OBLIGATORIAS:
+1. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
+   - Verifica primero en el CONTEXTO OPERATIVO si el proyecto tiene asistencia registrada HOY.
+   - Si tiene 0 registros de asistencia cargados hoy, NO generes notificación al cliente; advierte al usuario que primero debe registrar la asistencia del día y ofrécele accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
+   - Si SÍ tiene asistencia cargada hoy, contabiliza el total de personal operativo activo en servicio en ese momento **INCLUYENDO AL LÍDER DE PROYECTO** (si el líder no figura en la tabla de oficiales marcados, súmalo +1 como Líder de Proyecto activo en sitio).
+   - Redacta el comunicado para el cliente (`roles_destino: ["cliente"]`) indicando con exactitud cuántas personas operativas están activas en ese momento (ej. "Total: X efectivos operativos en servicio, incluyendo al Líder de Proyecto [Nombre] y Y oficiales distribuidos en sus puestos").
 
 CATÁLOGO DE ACCIONES EJECUTABLES (DEVUELVE JSON ESTRICTO SIN MARKDOWN):
 Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
@@ -29,7 +30,7 @@ Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
       "roles_destino": ["analista", "rrhh"] | ["cliente"] | ["lider"] | ["operaciones"] | ["cecom"],
       "proyecto": "NOMBRE EXACTO DEL PROYECTO EN MAYÚSCULAS",
       "titulo": "Título formal de la notificación o movimiento",
-      "mensaje": "Detalle completo con nombres, cédula si está en contexto, proyecto y acción requerida",
+      "mensaje": "Detalle completo con nombres, conteo exacto incluyendo al líder, proyecto y acción requerida",
       "cedula_oficial": "Cédula si se encontró en la plantilla",
       "nombre_oficial": "Nombre completo del oficial si se encontró",
       "motivo": "Motivo del egreso o anulación",
@@ -73,10 +74,6 @@ export default async function handler(req: any, res: any) {
       supabaseUrl.startsWith('http') && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
     const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
-    const ayerLocal = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', {
-      timeZone: 'America/Caracas',
-    });
-
     const rol = String(usuario?.role || 'lider').toLowerCase();
     const proyectosUsuario: string[] = Array.isArray(usuario?.proyectos)
       ? usuario.proyectos
@@ -95,7 +92,7 @@ export default async function handler(req: any, res: any) {
         .from('plantilla_proyectos')
         .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo')
         .eq('estado', 'ACTIVO')
-        .limit(200);
+        .limit(180);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
@@ -104,7 +101,7 @@ export default async function handler(req: any, res: any) {
         .from('asistencias_diarias_oficiales')
         .select('proyecto, estatus, cedula, nombre_completo, turno, cargo')
         .eq('fecha', hoyLocal)
-        .limit(250);
+        .limit(200);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qAsist = qAsist.in('proyecto', proyectosUsuario);
       }
@@ -114,7 +111,7 @@ export default async function handler(req: any, res: any) {
         .select('cedula, nombre_completo, proyecto')
         .eq('estatus', 'FALTA INJUSTIFICADA')
         .gte('fecha', hace30d)
-        .limit(300);
+        .limit(250);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qFaltas = qFaltas.in('proyecto', proyectosUsuario);
       }
@@ -146,7 +143,7 @@ export default async function handler(req: any, res: any) {
         contextoVivo +=
           'Plantilla activa (Cédula | Nombre | Cargo | Proyecto | Turno/Grupo):\n' +
           listaPlantilla
-            .slice(0, 120)
+            .slice(0, 100)
             .map(
               (p: any) =>
                 `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo || 'OFICIAL'} | ${p.proyecto} | ${p.turno} G-${p.grupo}`
@@ -170,26 +167,19 @@ export default async function handler(req: any, res: any) {
         ].includes(String(a.estatus || '').toUpperCase())
       );
 
-      const ausentesHoy = listaAsistHoy.filter((a: any) =>
-        ['AUSENTE', 'FALTA INJUSTIFICADA', 'FALTA JUSTIFICADA', 'REPOSO MEDICO'].includes(
-          String(a.estatus || '').toUpperCase()
-        )
+      const yaIncluyeLider = asistentesHoy.some((a: any) =>
+        String(a.cargo || '').toUpperCase().includes('LIDER')
       );
+      const totalOperativoConLider =
+        asistentesHoy.length > 0 ? asistentesHoy.length + (yaIncluyeLider ? 0 : 1) : 0;
 
       if (asistentesHoy.length > 0) {
         contextoVivo +=
-          `Personal presente/activo en guardia hoy (${hoyLocal}) [Total: ${asistentesHoy.length}]:\n` +
+          `Personal operativo en servicio hoy (${hoyLocal}) [Oficiales marcados: ${asistentesHoy.length} | Total operativo incluyendo al Líder de Proyecto: ${totalOperativoConLider}]:\n` +
           asistentesHoy
             .slice(0, 100)
             .map((a: any) => `- ${a.nombre_completo} | ${a.cargo || 'OFICIAL'} | ${a.proyecto} | ${a.estatus}`)
             .join('\n') +
-          '\n';
-      }
-
-      if (ausentesHoy.length > 0) {
-        contextoVivo +=
-          `Ausencias o novedades negativas marcadas hoy (${hoyLocal}) [Total: ${ausentesHoy.length}]:\n` +
-          ausentesHoy.map((a: any) => `- ${a.nombre_completo} (${a.proyecto}): ${a.estatus}`).join('\n') +
           '\n';
       }
 
@@ -272,6 +262,7 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
             generationConfig: {
               temperature: 0.2,
               responseMimeType: 'application/json',
+              thinkingConfig: { thinkingBudget: 0 },
             },
           }),
         });

@@ -336,7 +336,7 @@ export default function AgenteIAChat() {
           '¿Qué comunicaciones se han enviado?',
         ]
       : [
-          'Notifica al cliente plantilla completa',
+          'Reportar plantilla al cliente',
           '¿Cómo funciona esta pantalla?',
           'Audita mi proyecto ahora',
         ];
