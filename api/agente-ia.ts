@@ -254,7 +254,7 @@ export default async function handler(req: Request) {
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
-        if (!geminiApiKey) {
+    if (!geminiApiKey) {
       return new Response(
         JSON.stringify({
           respuesta:
@@ -273,8 +273,9 @@ Relato o dictado del usuario: "${mensaje}".
 Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad en tercera persona, claro, cronológico y profesional. Devuelve el objeto JSON con "reporte_estructurado" completo.`
         : `CONTEXTO OPERATIVO EN TIEMPO REAL:\n${contextoVivo}\nORDEN O CONSULTA DEL USUARIO:\n"${mensaje}"`;
 
-    const modelos = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const modelos = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
+    let ultimoErrorGemini = '';
 
     for (const modelo of modelos) {
       try {
@@ -296,20 +297,24 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
 
         const dataJson = await resp.json();
         if (resp.ok) {
-          textoRespuestaIA =
-            dataJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const primerCandidato = Array.isArray(dataJson?.candidates) ? dataJson.candidates.at(0) : null;
+          const primeraParte = Array.isArray(primerCandidato?.content?.parts)
+            ? primerCandidato.content.parts.at(0)
+            : null;
+          textoRespuestaIA = primeraParte?.text || '';
           if (textoRespuestaIA) break;
         } else {
-          console.error(`Error Gemini (${modelo}):`, dataJson?.error?.message || resp.status);
+          ultimoErrorGemini = `${modelo}: ${dataJson?.error?.message || resp.status}`;
         }
-      } catch (e) {
-        console.error(`Fallo fetch Gemini (${modelo}):`, e);
+      } catch (e: any) {
+        ultimoErrorGemini = `${modelo}: ${e?.message || 'Error de red'}`;
       }
     }
 
     let parsed: any = {
-      respuesta:
-        'Disculpa, tuve una micro-interrupción de red. Por favor repite la instrucción.',
+      respuesta: ultimoErrorGemini
+        ? `No pude conectar con Gemini (${ultimoErrorGemini}). Verifica tu clave GEMINI_API_KEY en Vercel.`
+        : 'Disculpa, tuve una micro-interrupción de red. Por favor repite la instrucción.',
       accion_sugerida: null,
       reporte_estructurado: null,
     };
