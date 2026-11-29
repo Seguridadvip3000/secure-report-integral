@@ -277,13 +277,18 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
 
+    const apiKeyLimpia = String(process.env.GEMINI_API_KEY || '').replace(/[^\x21-\x7E]/g, '').trim();
+
     for (const modelo of modelos) {
       try {
         const resp = await fetch(
-          `https://googleapis.com{modelo}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+          `https://googleapis.com{modelo}:generateContent`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKeyLimpia,
+            },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
               contents: [{ role: 'user', parts: [{ text: promptUsuario }] }],
