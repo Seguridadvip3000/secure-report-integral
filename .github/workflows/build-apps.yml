@@ -1,8 +1,10 @@
 name: Compilar Apps Seguridad VIP 3000 (Nativo)
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
+      - modulo-asistencia
 jobs:
   build_android:
     name: Compilar APK Directo en GitHub
