@@ -1,9 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 
-export const config = {
-  runtime: 'edge',
-};
-
 const SYSTEM_PROMPT_MATTHI = `
 Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo Total de SEGURIDAD VIP 3000 C.A.
 No eres un adorno: tienes capacidad real de ejecutar acciones administrativas, enviar comunicaciones dirigidas por rol y proyecto, auditar fallas en tiempo real, resolver conflictos en puestos y redactar reportes técnicos.
@@ -46,13 +42,13 @@ INSTRUCCIONES CLAVE PARA COMUNICACIONES Y ÓRDENES:
 2. Cuando un líder pida notificar al cliente (ej. "Notifica al cliente que tenemos la plantilla completa"), usa roles_destino: ["cliente"] y el proyecto del líder.
 3. Cuando Operaciones pida dar una orden a un líder (ej. "Dile al líder de Estacionamiento CCCT que el redoble de Pedro Pérez quedó sin efecto"), busca la cédula del oficial en la plantilla o en los redobles marcados hoy, usa tipo: "ANULAR_GUARDIA_EXTRA" (si está marcado hoy) o "ENVIAR_COMUNICACION", con roles_destino: ["lider"], proyecto: "ESTACIONAMIENTO CCCT" y redacta la instrucción operativa clara.
 `;
-export default async function handler(req: Request) {
+export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Método no permitido' }), { status: 405 });
+    return res.status(405).json({ error: 'Método no permitido' });
   }
 
   try {
-    const body = await req.json();
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const {
       modo = 'CHAT',
       mensaje = '',
@@ -61,15 +57,20 @@ export default async function handler(req: Request) {
       datosFormulario = null,
     } = body;
 
-    const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
-    const supabaseKey =
+    const supabaseUrl = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+    const supabaseKey = String(
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      '';
-    const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
+        process.env.VITE_SUPABASE_ANON_KEY ||
+        process.env.SUPABASE_ANON_KEY ||
+        ''
+    ).trim();
+    const geminiApiKey = String(process.env.GEMINI_API_KEY || '')
+      .replace(/[^\x21-\x7E]/g, '')
+      .trim();
 
-    const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+    const supabase =
+      supabaseUrl.startsWith('http') && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
     const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
     const ayerLocal = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', {
       timeZone: 'America/Caracas',
@@ -249,20 +250,14 @@ export default async function handler(req: Request) {
     }
 
     if (modo === 'AUDITORIA_SILENCIOSA') {
-      return new Response(
-        JSON.stringify({ ok: true, alertas: alertasDetectadas }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return res.status(200).json({ ok: true, alertas: alertasDetectadas });
     }
     if (!geminiApiKey) {
-      return new Response(
-        JSON.stringify({
-          respuesta:
-            'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel para activar el motor en la nube.',
-          alertas: alertasDetectadas,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return res.status(200).json({
+        respuesta:
+          'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel para activar el motor en la nube.',
+        alertas: alertasDetectadas,
+      });
     }
 
     const promptUsuario =
@@ -277,17 +272,15 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
 
-    const apiKeyLimpia = String(process.env.GEMINI_API_KEY || '').replace(/[^\x21-\x7E]/g, '').trim();
-
     for (const modelo of modelos) {
       try {
         const resp = await fetch(
-          `https://googleapis.com{modelo}:generateContent`,
+          'https://googleapis.com' + modelo + ':generateContent',
           {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': apiKeyLimpia,
+              'x-goog-api-key': geminiApiKey,
             },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
@@ -349,23 +342,17 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
       ]);
     }
 
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        respuesta: parsed.respuesta,
-        accion_sugerida: parsed.accion_sugerida || null,
-        reporte_estructurado: parsed.reporte_estructurado || null,
-        alertas: alertasDetectadas,
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return res.status(200).json({
+      ok: true,
+      respuesta: parsed.respuesta,
+      accion_sugerida: parsed.accion_sugerida || null,
+      reporte_estructurado: parsed.reporte_estructurado || null,
+      alertas: alertasDetectadas,
+    });
   } catch (error: any) {
-    return new Response(
-      JSON.stringify({
-        ok: false,
-        respuesta: 'Matthi detectó un error de conexión. Verifica tu señal e intenta nuevamente.',
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return res.status(200).json({
+      ok: false,
+      respuesta: `Matthi detectó un error interno: ${error?.message || 'Error de conexión'}`,
+    });
   }
 }
