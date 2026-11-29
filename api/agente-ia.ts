@@ -12,6 +12,12 @@ REGLAS DE SEGURIDAD Y PERMISOS POR ROL:
 - Supervisor / CECOM (supervisor, cecom): Puede emitir alertas operativas, reportes de novedad y comunicaciones a Operaciones/Líderes.
 - Directiva / Admin (directiva, administrador, admin): Autoridad total 360° sobre toda la empresa.
 
+VALIDACIONES OPERATIVAS OBLIGATORIAS (NUNCA LAS OMITAS):
+1. VALIDACIÓN DE PLANTILLA COMPLETA AL CLIENTE: Si un usuario pide "Notificar al cliente plantilla completa" (o similar), revisa primero en el CONTEXTO OPERATIVO cuántos registros de asistencia/presentes tiene ese proyecto HOY.
+   - Si el proyecto tiene 0 asistencias registradas hoy, NO generes "accion_sugerida" (déjala en null). Responde advirtiéndole con claridad que aún no se ha registrado la asistencia de hoy en ese proyecto y que debe cargarla primero antes de notificar cobertura al cliente (puedes ofrecerle accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia").
+   - Si hay faltas injustificadas o ausentes sin cubrir hoy en ese proyecto, adviértele quién falta y no confirmes plantilla completa hasta que esté cubierta.
+   - Solo si la asistencia de hoy está registrada y cubierta, genera la acción "ENVIAR_COMUNICACION" hacia roles_destino: ["cliente"].
+
 CATÁLOGO DE ACCIONES EJECUTABLES (DEVUELVE JSON ESTRICTO SIN MARKDOWN):
 Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 {
@@ -36,11 +42,6 @@ Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
     "datos_faltantes": ["Lista de datos que convendría agregar si faltan"]
   }
 }
-
-INSTRUCCIONES CLAVE PARA COMUNICACIONES Y ÓRDENES:
-1. Cuando el usuario pida avisar a las analistas sobre una renuncia (ej. "Comunícale a las analistas que Pedro Pérez renuncia hoy en Chacaíto"), busca en el CONTEXTO DE PLANTILLA si aparece ese oficial para incluir su cédula exacta, prepara la acción "REGISTRAR_EGRESO_ASISTENCIA" (o "ENVIAR_COMUNICACION") con roles_destino: ["analista", "rrhh"] y el proyecto exacto, e indica en "respuesta" que ya tienes listo el comunicado y el registro para ejecutarlo con un clic.
-2. Cuando un líder pida notificar al cliente (ej. "Notifica al cliente que tenemos la plantilla completa"), usa roles_destino: ["cliente"] y el proyecto del líder.
-3. Cuando Operaciones pida dar una orden a un líder (ej. "Dile al líder de Estacionamiento CCCT que el redoble de Pedro Pérez quedó sin efecto"), busca la cédula del oficial en la plantilla o en los redobles marcados hoy, usa tipo: "ANULAR_GUARDIA_EXTRA" (si está marcado hoy) o "ENVIAR_COMUNICACION", con roles_destino: ["lider"], proyecto: "ESTACIONAMIENTO CCCT" y redacta la instrucción operativa clara.
 `;
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
@@ -87,44 +88,65 @@ export default async function handler(req: any, res: any) {
     const alertasDetectadas: Array<{ nivel: 'critica' | 'advertencia'; titulo: string; detalle: string; ruta: string }> = [];
     let contextoVivo = `Fecha actual (Caracas): ${hoyLocal}.\nUsuario activo: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol.toUpperCase()} | Proyectos asignados: ${proyectosUsuario.join(', ') || 'TODOS'} | Pantalla actual: ${rutaActual}.\n`;
 
-    if (supabase) {
-      if (rol !== 'cliente') {
-        const { data: hvActivas } = await supabase
-          .from('alertas_hombre_vivo')
-          .select('id, nombre_supervisor, proyecto, created_at')
-          .eq('estado', 'ACTIVA');
-
-        if (Array.isArray(hvActivas) && hvActivas.length > 0) {
-          hvActivas.forEach((hv: any) => {
-            alertasDetectadas.push({
-              nivel: 'critica',
-              titulo: `🚨 Alerta Hombre Vivo SIN ATENDER (${hv.proyecto})`,
-              detalle: `Supervisor ${hv.nombre_supervisor} sin respuesta desde ${new Date(hv.created_at).toLocaleTimeString('es-VE')}.`,
-              ruta: '/home-cecom',
-            });
-          });
-        }
-      }
+    if (supabase && modo !== 'REDACTAR_REPORTE') {
+      const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
 
       let qPlantilla = supabase
         .from('plantilla_proyectos')
-        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo, estado')
-        .eq('estado', 'ACTIVO');
-
+        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo')
+        .eq('estado', 'ACTIVO')
+        .limit(200);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
-      const { data: plantillaData } = await qPlantilla.limit(350);
-      const listaPlantilla = Array.isArray(plantillaData) ? plantillaData : [];
 
+      let qAsist = supabase
+        .from('asistencias_diarias_oficiales')
+        .select('proyecto, estatus, cedula, nombre_completo, turno, cargo')
+        .eq('fecha', hoyLocal)
+        .limit(250);
+      if (!esRolGlobal && proyectosUsuario.length > 0) {
+        qAsist = qAsist.in('proyecto', proyectosUsuario);
+      }
+
+      let qFaltas = supabase
+        .from('asistencias_diarias_oficiales')
+        .select('cedula, nombre_completo, proyecto')
+        .eq('estatus', 'FALTA INJUSTIFICADA')
+        .gte('fecha', hace30d)
+        .limit(300);
+      if (!esRolGlobal && proyectosUsuario.length > 0) {
+        qFaltas = qFaltas.in('proyecto', proyectosUsuario);
+      }
+
+      const [resHv, resPlantilla, resAsist, resFaltas] = await Promise.all([
+        rol !== 'cliente'
+          ? supabase.from('alertas_hombre_vivo').select('id, nombre_supervisor, proyecto, created_at').eq('estado', 'ACTIVA')
+          : Promise.resolve({ data: [] }),
+        qPlantilla,
+        qAsist,
+        rol !== 'cliente' ? qFaltas : Promise.resolve({ data: [] }),
+      ]);
+
+      const hvActivas = Array.isArray(resHv.data) ? resHv.data : [];
+      hvActivas.forEach((hv: any) => {
+        alertasDetectadas.push({
+          nivel: 'critica',
+          titulo: `🚨 Alerta Hombre Vivo SIN ATENDER (${hv.proyecto})`,
+          detalle: `Supervisor ${hv.nombre_supervisor} sin respuesta desde ${new Date(hv.created_at).toLocaleTimeString('es-VE')}.`,
+          ruta: '/home-cecom',
+        });
+      });
+
+      const listaPlantilla = Array.isArray(resPlantilla.data) ? resPlantilla.data : [];
       const proyectosUnicos = Array.from(new Set(listaPlantilla.map((p: any) => p.proyecto).filter(Boolean)));
-      contextoVivo += `Proyectos activos en base de datos: ${proyectosUnicos.join(', ') || proyectosUsuario.join(', ')}.\n`;
+      contextoVivo += `Proyectos activos: ${proyectosUnicos.join(', ') || proyectosUsuario.join(', ')}.\n`;
 
       if (listaPlantilla.length > 0) {
         contextoVivo +=
-          'Personal activo en plantilla (Cédula | Nombre | Cargo | Proyecto | Turno/Grupo):\n' +
+          'Plantilla activa (Cédula | Nombre | Cargo | Proyecto | Turno/Grupo):\n' +
           listaPlantilla
-            .slice(0, 180)
+            .slice(0, 120)
             .map(
               (p: any) =>
                 `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo || 'OFICIAL'} | ${p.proyecto} | ${p.turno} G-${p.grupo}`
@@ -133,15 +155,8 @@ export default async function handler(req: any, res: any) {
           '\n';
       }
 
-      let qAsist = supabase
-        .from('asistencias_diarias_oficiales')
-        .select('proyecto, estatus, cedula, nombre_completo, turno, cargo')
-        .eq('fecha', hoyLocal);
-      if (!esRolGlobal && proyectosUsuario.length > 0) {
-        qAsist = qAsist.in('proyecto', proyectosUsuario);
-      }
-      const { data: asistHoy } = await qAsist.limit(400);
-      const listaAsistHoy = Array.isArray(asistHoy) ? asistHoy : [];
+      const listaAsistHoy = Array.isArray(resAsist.data) ? resAsist.data : [];
+      contextoVivo += `TOTAL REGISTROS DE ASISTENCIA CARGADOS HOY (${hoyLocal}): ${listaAsistHoy.length}.\n`;
 
       const asistentesHoy = listaAsistHoy.filter((a: any) =>
         [
@@ -155,34 +170,30 @@ export default async function handler(req: any, res: any) {
         ].includes(String(a.estatus || '').toUpperCase())
       );
 
+      const ausentesHoy = listaAsistHoy.filter((a: any) =>
+        ['AUSENTE', 'FALTA INJUSTIFICADA', 'FALTA JUSTIFICADA', 'REPOSO MEDICO'].includes(
+          String(a.estatus || '').toUpperCase()
+        )
+      );
+
       if (asistentesHoy.length > 0) {
         contextoVivo +=
           `Personal presente/activo en guardia hoy (${hoyLocal}) [Total: ${asistentesHoy.length}]:\n` +
           asistentesHoy
-            .slice(0, 150)
-            .map(
-              (a: any) =>
-                `- ${a.nombre_completo} | ${a.cargo || 'OFICIAL'} | ${a.proyecto} | Turno: ${a.turno} | Estatus: ${a.estatus}`
-            )
+            .slice(0, 100)
+            .map((a: any) => `- ${a.nombre_completo} | ${a.cargo || 'OFICIAL'} | ${a.proyecto} | ${a.estatus}`)
             .join('\n') +
           '\n';
       }
 
-      if (rol !== 'cliente') {
-        const extrasHoy = listaAsistHoy.filter((a: any) =>
-          ['PAGO DE GUARDIA', 'SERVICIO ESPECIAL MIXTO', 'SERVICIO ESPECIAL DIURNO/NOCTURNO', 'SERVICIO ESPECIAL PROPIO'].includes(
-            String(a.estatus || '').toUpperCase()
-          )
-        );
-        if (extrasHoy.length > 0) {
-          contextoVivo +=
-            'Redobles / Pagos de Guardia / Servicios Especiales marcados hoy:\n' +
-            extrasHoy
-              .map((e: any) => `- ${e.nombre_completo} (${e.cedula}) en ${e.proyecto}: ${e.estatus}`)
-              .join('\n') +
-            '\n';
-        }
+      if (ausentesHoy.length > 0) {
+        contextoVivo +=
+          `Ausencias o novedades negativas marcadas hoy (${hoyLocal}) [Total: ${ausentesHoy.length}]:\n` +
+          ausentesHoy.map((a: any) => `- ${a.nombre_completo} (${a.proyecto}): ${a.estatus}`).join('\n') +
+          '\n';
+      }
 
+      if (rol !== 'cliente') {
         const horaCaracas = Number(
           new Intl.DateTimeFormat('en-US', { timeZone: 'America/Caracas', hour: 'numeric', hour12: false }).format(new Date())
         );
@@ -195,18 +206,8 @@ export default async function handler(req: any, res: any) {
           });
         }
 
-        const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
-        let qFaltas = supabase
-          .from('asistencias_diarias_oficiales')
-          .select('cedula, nombre_completo, proyecto')
-          .eq('estatus', 'FALTA INJUSTIFICADA')
-          .gte('fecha', hace30d);
-        if (!esRolGlobal && proyectosUsuario.length > 0) {
-          qFaltas = qFaltas.in('proyecto', proyectosUsuario);
-        }
-        const { data: faltas30 } = await qFaltas.limit(500);
         const conteoFaltas: Record<string, { nombre: string; proyecto: string; count: number }> = {};
-        (Array.isArray(faltas30) ? faltas30 : []).forEach((f: any) => {
+        (Array.isArray(resFaltas.data) ? resFaltas.data : []).forEach((f: any) => {
           const k = String(f.cedula);
           if (!conteoFaltas[k]) conteoFaltas[k] = { nombre: f.nombre_completo, proyecto: f.proyecto, count: 0 };
           conteoFaltas[k].count += 1;
@@ -221,31 +222,6 @@ export default async function handler(req: any, res: any) {
             });
           }
         });
-
-        if (['analista', 'rrhh', 'directiva', 'administrador', 'admin'].includes(rol)) {
-          const { data: asistAyer } = await supabase
-            .from('asistencias_diarias_oficiales')
-            .select('proyecto')
-            .eq('fecha', ayerLocal);
-          const { data: cierresAyer } = await supabase
-            .from('cierres_asistencia_diaria')
-            .select('proyecto')
-            .eq('fecha', ayerLocal)
-            .eq('cerrado', true);
-
-          const proysConAsistAyer = new Set((asistAyer || []).map((x: any) => x.proyecto));
-          const proysCerradosAyer = new Set((cierresAyer || []).map((x: any) => x.proyecto));
-          const sinCerrar = Array.from(proysConAsistAyer).filter((p) => !proysCerradosAyer.has(p));
-
-          if (sinCerrar.length > 0) {
-            alertasDetectadas.push({
-              nivel: 'advertencia',
-              titulo: `🔒 ${sinCerrar.length} proyecto(s) sin cerrar asistencia de ayer (${ayerLocal})`,
-              detalle: `Pendientes por cerrar: ${sinCerrar.slice(0, 5).join(', ')}.`,
-              ruta: '/home-analista',
-            });
-          }
-        }
       }
     }
 
@@ -268,22 +244,22 @@ Relato o dictado del usuario: "${mensaje}".
 Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad en tercera persona, claro, cronológico y profesional. Devuelve el objeto JSON con "reporte_estructurado" completo.`
         : `CONTEXTO OPERATIVO EN TIEMPO REAL:\n${contextoVivo}\nORDEN O CONSULTA DEL USUARIO:\n"${mensaje}"`;
 
-    const modelos = ['gemini-3.8-flash', 'gemini-3.0-flash', 'gemini-flash-latest'];
+    const modelos = ['gemini-3.8-flash', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
+    const barra = String.fromCharCode(47);
+    const hostGemini = ['generativelanguage', 'googleapis', 'com'].join('.');
 
     for (const modelo of modelos) {
       try {
-const barra = String.fromCharCode(47);
-const hostGemini = ['generativelanguage', 'googleapis', 'com'].join('.');
-const endpoint = [
-  'https:',
-  '',
-  hostGemini,
-  'v1beta',
-  'models',
-  `${modelo}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
-].join(barra);
+        const endpoint = [
+          'https:',
+          '',
+          hostGemini,
+          'v1beta',
+          'models',
+          `${modelo}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+        ].join(barra);
 
         const resp = await fetch(endpoint, {
           method: 'POST',
@@ -294,7 +270,7 @@ const endpoint = [
             systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
             contents: [{ role: 'user', parts: [{ text: promptUsuario }] }],
             generationConfig: {
-              temperature: 0.25,
+              temperature: 0.2,
               responseMimeType: 'application/json',
             },
           }),
@@ -305,7 +281,7 @@ const endpoint = [
         try {
           dataJson = JSON.parse(rawText);
         } catch {
-          ultimoErrorGemini = `${modelo}: HTTP ${resp.status} (Respuesta HTML/No-JSON)`;
+          ultimoErrorGemini = `${modelo}: HTTP ${resp.status}`;
           continue;
         }
 
@@ -326,7 +302,7 @@ const endpoint = [
 
     let parsed: any = {
       respuesta: ultimoErrorGemini
-        ? `No pude conectar con Gemini (${ultimoErrorGemini}). Verifica tu clave GEMINI_API_KEY en Vercel.`
+        ? `No pude conectar con Gemini (${ultimoErrorGemini}).`
         : 'Disculpa, tuve una micro-interrupción de red. Por favor repite la instrucción.',
       accion_sugerida: null,
       reporte_estructurado: null,
@@ -342,19 +318,22 @@ const endpoint = [
     }
 
     if (supabase && mensaje.trim()) {
-      await supabase.from('historial_agente_ia').insert([
-        {
-          usuario_id: usuario?.id || null,
-          nombre_usuario: usuario?.nombre_completo || 'Usuario',
-          rol_usuario: rol,
-          proyecto: proyectosUsuario.join(', ') || 'GLOBAL',
-          pantalla_actual: rutaActual,
-          tipo_interaccion: modo,
-          mensaje_usuario: mensaje.trim(),
-          respuesta_agente: parsed.respuesta || '',
-          accion_ejecutada: parsed.accion_sugerida?.tipo || null,
-        },
-      ]);
+      supabase
+        .from('historial_agente_ia')
+        .insert([
+          {
+            usuario_id: usuario?.id || null,
+            nombre_usuario: usuario?.nombre_completo || 'Usuario',
+            rol_usuario: rol,
+            proyecto: proyectosUsuario.join(', ') || 'GLOBAL',
+            pantalla_actual: rutaActual,
+            tipo_interaccion: modo,
+            mensaje_usuario: mensaje.trim(),
+            respuesta_agente: parsed.respuesta || '',
+            accion_ejecutada: parsed.accion_sugerida?.tipo || null,
+          },
+        ])
+        .then(() => {});
     }
 
     return res.status(200).json({
