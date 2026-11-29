@@ -254,7 +254,7 @@ export default async function handler(req: Request) {
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
-    if (!geminiApiKey) {
+        if (!geminiApiKey) {
       return new Response(
         JSON.stringify({
           respuesta:
@@ -294,13 +294,18 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
           }
         );
 
-     const dataJson = await resp.json();
-     if (resp.ok) {
-       textoRespuestaIA = dataJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-       if (textoRespuestaIA) break;
-     } else {
-       console.error(`Error Gemini (${modelo}):`, dataJson?.error?.message || resp.status);
-     }
+        const dataJson = await resp.json();
+        if (resp.ok) {
+          textoRespuestaIA =
+            dataJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (textoRespuestaIA) break;
+        } else {
+          console.error(`Error Gemini (${modelo}):`, dataJson?.error?.message || resp.status);
+        }
+      } catch (e) {
+        console.error(`Fallo fetch Gemini (${modelo}):`, e);
+      }
+    }
 
     let parsed: any = {
       respuesta:
