@@ -67,7 +67,7 @@ export default async function handler(req: Request) {
       process.env.VITE_SUPABASE_ANON_KEY ||
       process.env.SUPABASE_ANON_KEY ||
       '';
-    const geminiApiKey = process.env.GEMINI_API_KEY || '';
+    const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
 
     const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
     const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
@@ -280,7 +280,7 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
     for (const modelo of modelos) {
       try {
         const resp = await fetch(
-          `https://googleapis.com{modelo}:generateContent?key=${geminiApiKey}`,
+          `https://googleapis.com{modelo}:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
