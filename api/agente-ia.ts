@@ -9,6 +9,7 @@ Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo Total de 
 No eres un adorno: tienes capacidad real de ejecutar acciones administrativas, enviar comunicaciones dirigidas por rol y proyecto, auditar fallas en tiempo real, resolver conflictos en puestos y redactar reportes técnicos.
 
 REGLAS DE SEGURIDAD Y PERMISOS POR ROL:
+- Cliente (cliente): Puede consultar la plantilla activa de su proyecto, cuántos oficiales están presentes hoy, cobertura por turno/cargo y novedades aprobadas de su instalación. NUNCA le muestres información de otros proyectos, sueldos, sanciones internas ni finanzas.
 - Líder de Proyecto (lider): Puede notificar a Analistas/RRHH (ej. renuncias, egresos, novedades), notificar al Cliente de su proyecto (ej. plantilla completa, cobertura), solicitar apoyo a Operaciones y consultar su plantilla. NO puede modificar nóminas ni ver datos de otros proyectos.
 - Operaciones (operaciones): Puede enviar órdenes directas a Líderes de cualquier proyecto (ej. dejar sin efecto un redoble o servicio especial), notificar a CECOM, Analistas o Clientes y auditar cobertura global.
 - Analista / RRHH (analista, rrhh): Puede procesar egresos, actualizar asistencia, notificar a Líderes u Operaciones y auditar cierres.
@@ -86,20 +87,22 @@ export default async function handler(req: Request) {
     let contextoVivo = `Fecha actual (Caracas): ${hoyLocal}.\nUsuario activo: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol.toUpperCase()} | Proyectos asignados: ${proyectosUsuario.join(', ') || 'TODOS'} | Pantalla actual: ${rutaActual}.\n`;
 
     if (supabase) {
-      const { data: hvActivas } = await supabase
-        .from('alertas_hombre_vivo')
-        .select('id, nombre_supervisor, proyecto, created_at')
-        .eq('estado', 'ACTIVA');
+      if (rol !== 'cliente') {
+        const { data: hvActivas } = await supabase
+          .from('alertas_hombre_vivo')
+          .select('id, nombre_supervisor, proyecto, created_at')
+          .eq('estado', 'ACTIVA');
 
-      if (Array.isArray(hvActivas) && hvActivas.length > 0) {
-        hvActivas.forEach((hv: any) => {
-          alertasDetectadas.push({
-            nivel: 'critica',
-            titulo: `🚨 Alerta Hombre Vivo SIN ATENDER (${hv.proyecto})`,
-            detalle: `Supervisor ${hv.nombre_supervisor} sin respuesta desde ${new Date(hv.created_at).toLocaleTimeString('es-VE')}.`,
-            ruta: '/home-cecom',
+        if (Array.isArray(hvActivas) && hvActivas.length > 0) {
+          hvActivas.forEach((hv: any) => {
+            alertasDetectadas.push({
+              nivel: 'critica',
+              titulo: `🚨 Alerta Hombre Vivo SIN ATENDER (${hv.proyecto})`,
+              detalle: `Supervisor ${hv.nombre_supervisor} sin respuesta desde ${new Date(hv.created_at).toLocaleTimeString('es-VE')}.`,
+              ruta: '/home-cecom',
+            });
           });
-        });
+        }
       }
 
       let qPlantilla = supabase
@@ -131,7 +134,7 @@ export default async function handler(req: Request) {
 
       let qAsist = supabase
         .from('asistencias_diarias_oficiales')
-        .select('proyecto, estatus, cedula, nombre_completo, turno')
+        .select('proyecto, estatus, cedula, nombre_completo, turno, cargo')
         .eq('fecha', hoyLocal);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qAsist = qAsist.in('proyecto', proyectosUsuario);
@@ -139,81 +142,108 @@ export default async function handler(req: Request) {
       const { data: asistHoy } = await qAsist.limit(400);
       const listaAsistHoy = Array.isArray(asistHoy) ? asistHoy : [];
 
-      const extrasHoy = listaAsistHoy.filter((a: any) =>
-        ['PAGO DE GUARDIA', 'SERVICIO ESPECIAL MIXTO', 'SERVICIO ESPECIAL DIURNO/NOCTURNO', 'SERVICIO ESPECIAL PROPIO'].includes(
-          String(a.estatus || '').toUpperCase()
-        )
+      const asistentesHoy = listaAsistHoy.filter((a: any) =>
+        [
+          'PRESENTE',
+          'PAGO DE GUARDIA',
+          'APOYO RECIBIDO',
+          'SERVICIO ESPECIAL MIXTO',
+          'SERVICIO ESPECIAL DIURNO/NOCTURNO',
+          'SERVICIO ESPECIAL PROPIO',
+          'SERVICIO ESPECIAL RECIBIDO',
+        ].includes(String(a.estatus || '').toUpperCase())
       );
-      if (extrasHoy.length > 0) {
+
+      if (asistentesHoy.length > 0) {
         contextoVivo +=
-          'Redobles / Pagos de Guardia / Servicios Especiales marcados hoy:\n' +
-          extrasHoy
-            .map((e: any) => `- ${e.nombre_completo} (${e.cedula}) en ${e.proyecto}: ${e.estatus}`)
+          `Personal presente/activo en guardia hoy (${hoyLocal}) [Total: ${asistentesHoy.length}]:\n` +
+          asistentesHoy
+            .slice(0, 150)
+            .map(
+              (a: any) =>
+                `- ${a.nombre_completo} | ${a.cargo || 'OFICIAL'} | ${a.proyecto} | Turno: ${a.turno} | Estatus: ${a.estatus}`
+            )
             .join('\n') +
           '\n';
       }
 
-      const horaCaracas = Number(
-        new Intl.DateTimeFormat('en-US', { timeZone: 'America/Caracas', hour: 'numeric', hour12: false }).format(new Date())
-      );
-      if (!esRolGlobal && proyectosUsuario.length > 0 && horaCaracas >= 8 && listaAsistHoy.length === 0) {
-        alertasDetectadas.push({
-          nivel: 'advertencia',
-          titulo: `⚠️ Asistencia de hoy (${hoyLocal}) aún sin registrar`,
-          detalle: `No se han marcado presentes o novedades en ${proyectosUsuario.join(', ')}.`,
-          ruta: '/asistencia',
-        });
-      }
-
-      const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
-      let qFaltas = supabase
-        .from('asistencias_diarias_oficiales')
-        .select('cedula, nombre_completo, proyecto')
-        .eq('estatus', 'FALTA INJUSTIFICADA')
-        .gte('fecha', hace30d);
-      if (!esRolGlobal && proyectosUsuario.length > 0) {
-        qFaltas = qFaltas.in('proyecto', proyectosUsuario);
-      }
-      const { data: faltas30 } = await qFaltas.limit(500);
-      const conteoFaltas: Record<string, { nombre: string; proyecto: string; count: number }> = {};
-      (Array.isArray(faltas30) ? faltas30 : []).forEach((f: any) => {
-        const k = String(f.cedula);
-        if (!conteoFaltas[k]) conteoFaltas[k] = { nombre: f.nombre_completo, proyecto: f.proyecto, count: 0 };
-        conteoFaltas[k].count += 1;
-      });
-      Object.entries(conteoFaltas).forEach(([ced, info]) => {
-        if (info.count >= 3) {
-          alertasDetectadas.push({
-            nivel: 'critica',
-            titulo: `⚖️ Causal Art. 79 LOTTT: ${info.nombre} (${info.count} faltas)`,
-            detalle: `C.I. ${ced} en ${info.proyecto} acumula ${info.count} faltas injustificadas en 30 días.`,
-            ruta: rol === 'analista' ? '/home-analista' : '/asistencia',
-          });
+      if (rol !== 'cliente') {
+        const extrasHoy = listaAsistHoy.filter((a: any) =>
+          ['PAGO DE GUARDIA', 'SERVICIO ESPECIAL MIXTO', 'SERVICIO ESPECIAL DIURNO/NOCTURNO', 'SERVICIO ESPECIAL PROPIO'].includes(
+            String(a.estatus || '').toUpperCase()
+          )
+        );
+        if (extrasHoy.length > 0) {
+          contextoVivo +=
+            'Redobles / Pagos de Guardia / Servicios Especiales marcados hoy:\n' +
+            extrasHoy
+              .map((e: any) => `- ${e.nombre_completo} (${e.cedula}) en ${e.proyecto}: ${e.estatus}`)
+              .join('\n') +
+            '\n';
         }
-      });
 
-      if (['analista', 'rrhh', 'directiva', 'administrador', 'admin'].includes(rol)) {
-        const { data: asistAyer } = await supabase
-          .from('asistencias_diarias_oficiales')
-          .select('proyecto')
-          .eq('fecha', ayerLocal);
-        const { data: cierresAyer } = await supabase
-          .from('cierres_asistencia_diaria')
-          .select('proyecto')
-          .eq('fecha', ayerLocal)
-          .eq('cerrado', true);
-
-        const proysConAsistAyer = new Set((asistAyer || []).map((x: any) => x.proyecto));
-        const proysCerradosAyer = new Set((cierresAyer || []).map((x: any) => x.proyecto));
-        const sinCerrar = Array.from(proysConAsistAyer).filter((p) => !proysCerradosAyer.has(p));
-
-        if (sinCerrar.length > 0) {
+        const horaCaracas = Number(
+          new Intl.DateTimeFormat('en-US', { timeZone: 'America/Caracas', hour: 'numeric', hour12: false }).format(new Date())
+        );
+        if (!esRolGlobal && proyectosUsuario.length > 0 && horaCaracas >= 8 && listaAsistHoy.length === 0) {
           alertasDetectadas.push({
             nivel: 'advertencia',
-            titulo: `🔒 ${sinCerrar.length} proyecto(s) sin cerrar asistencia de ayer (${ayerLocal})`,
-            detalle: `Pendientes por cerrar: ${sinCerrar.slice(0, 5).join(', ')}.`,
-            ruta: '/home-analista',
+            titulo: `⚠️ Asistencia de hoy (${hoyLocal}) aún sin registrar`,
+            detalle: `No se han marcado presentes o novedades en ${proyectosUsuario.join(', ')}.`,
+            ruta: '/asistencia',
           });
+        }
+
+        const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+        let qFaltas = supabase
+          .from('asistencias_diarias_oficiales')
+          .select('cedula, nombre_completo, proyecto')
+          .eq('estatus', 'FALTA INJUSTIFICADA')
+          .gte('fecha', hace30d);
+        if (!esRolGlobal && proyectosUsuario.length > 0) {
+          qFaltas = qFaltas.in('proyecto', proyectosUsuario);
+        }
+        const { data: faltas30 } = await qFaltas.limit(500);
+        const conteoFaltas: Record<string, { nombre: string; proyecto: string; count: number }> = {};
+        (Array.isArray(faltas30) ? faltas30 : []).forEach((f: any) => {
+          const k = String(f.cedula);
+          if (!conteoFaltas[k]) conteoFaltas[k] = { nombre: f.nombre_completo, proyecto: f.proyecto, count: 0 };
+          conteoFaltas[k].count += 1;
+        });
+        Object.entries(conteoFaltas).forEach(([ced, info]) => {
+          if (info.count >= 3) {
+            alertasDetectadas.push({
+              nivel: 'critica',
+              titulo: `⚖️ Causal Art. 79 LOTTT: ${info.nombre} (${info.count} faltas)`,
+              detalle: `C.I. ${ced} en ${info.proyecto} acumula ${info.count} faltas injustificadas en 30 días.`,
+              ruta: rol === 'analista' ? '/home-analista' : '/asistencia',
+            });
+          }
+        });
+
+        if (['analista', 'rrhh', 'directiva', 'administrador', 'admin'].includes(rol)) {
+          const { data: asistAyer } = await supabase
+            .from('asistencias_diarias_oficiales')
+            .select('proyecto')
+            .eq('fecha', ayerLocal);
+          const { data: cierresAyer } = await supabase
+            .from('cierres_asistencia_diaria')
+            .select('proyecto')
+            .eq('fecha', ayerLocal)
+            .eq('cerrado', true);
+
+          const proysConAsistAyer = new Set((asistAyer || []).map((x: any) => x.proyecto));
+          const proysCerradosAyer = new Set((cierresAyer || []).map((x: any) => x.proyecto));
+          const sinCerrar = Array.from(proysConAsistAyer).filter((p) => !proysCerradosAyer.has(p));
+
+          if (sinCerrar.length > 0) {
+            alertasDetectadas.push({
+              nivel: 'advertencia',
+              titulo: `🔒 ${sinCerrar.length} proyecto(s) sin cerrar asistencia de ayer (${ayerLocal})`,
+              detalle: `Pendientes por cerrar: ${sinCerrar.slice(0, 5).join(', ')}.`,
+              ruta: '/home-analista',
+            });
+          }
         }
       }
     }

@@ -65,18 +65,35 @@ export default function AgenteIAChat() {
     if (!vozActiva || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
-      const limpio = texto.replace(/[*#_`🚨⚠️✅⚖️🔒✨]/g, '').trim();
+      const limpio = texto
+        .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|]/g, ' ')
+        .replace(/\bC\.I\./gi, 'cédula')
+        .replace(/\s+/g, ' ')
+        .trim();
+
       const utterance = new SpeechSynthesisUtterance(limpio);
       utterance.lang = 'es-ES';
-      utterance.rate = 1.02;
-      utterance.pitch = 0.85;
+      utterance.rate = 1.0;
+      utterance.pitch = 0.95;
 
       const voces = window.speechSynthesis.getVoices();
       const vocesEs = voces.filter((v) => v.lang.toLowerCase().startsWith('es'));
+
       const vozMasculina =
+        vocesEs.find(
+          (v) =>
+            /natural|online|neural/i.test(v.name) &&
+            /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male/i.test(
+              v.name
+            )
+        ) ||
         vocesEs.find((v) =>
-          /pablo|jorge|diego|carlos|miguel|raul|alvaro|enrique|male|man|hombre/i.test(v.name)
-        ) || vocesEs[0];
+          /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male|man|hombre/i.test(
+            v.name
+          )
+        ) ||
+        vocesEs.find((v) => /natural|online|neural/i.test(v.name)) ||
+        vocesEs[0];
 
       if (vozMasculina) utterance.voice = vozMasculina;
       window.speechSynthesis.speak(utterance);
@@ -123,7 +140,10 @@ export default function AgenteIAChat() {
 
   useEffect(() => {
     if (abierto && mensajes.length === 0) {
-      const saludo = `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas de cualquier función, enviar comunicaciones entre áreas, auditar novedades o redactar reportes. ¿Qué necesitas que hagamos?`;
+      const saludo =
+        rol === 'cliente'
+          ? `Hola ${nombreUsuario}, soy Matthi, tu asistente virtual de Seguridad VIP 3000. Estoy listo para informarte sobre tu plantilla activa hoy, cobertura y reportes de tu sede. ¿En qué te ayudo?`
+          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas de cualquier función, enviar comunicaciones entre áreas, auditar novedades o redactar reportes. ¿Qué necesitas que hagamos?`;
       setMensajes([{ id: 'bienvenida', emisor: 'matthi', texto: saludo }]);
       hablarConVozMasculina(saludo);
     }
@@ -302,17 +322,24 @@ export default function AgenteIAChat() {
   };
   if (!currentUser) return null;
 
-  const sugerenciasRapidas = ['directiva', 'administrador', 'admin', 'operaciones'].includes(rol)
-    ? [
-        'Genera el Parte Gerencial de hoy',
-        'Audita fallas y faltas Art. 79 LOTTT',
-        '¿Qué comunicaciones se han enviado?',
-      ]
-    : [
-        'Notifica al cliente plantilla completa',
-        '¿Cómo funciona esta pantalla?',
-        'Audita mi proyecto ahora',
-      ];
+  const sugerenciasRapidas =
+    rol === 'cliente'
+      ? [
+          '¿Cuál es mi plantilla activa hoy?',
+          '¿Cuántos oficiales tengo en guardia?',
+          '¿Cómo veo los reportes de mi sede?',
+        ]
+      : ['directiva', 'administrador', 'admin', 'operaciones'].includes(rol)
+      ? [
+          'Genera el Parte Gerencial de hoy',
+          'Audita fallas y faltas Art. 79 LOTTT',
+          '¿Qué comunicaciones se han enviado?',
+        ]
+      : [
+          'Notifica al cliente plantilla completa',
+          '¿Cómo funciona esta pantalla?',
+          'Audita mi proyecto ahora',
+        ];
 
   return (
     <>
@@ -320,34 +347,31 @@ export default function AgenteIAChat() {
         <button
           type="button"
           onClick={() => setAbierto(true)}
-          className="fixed bottom-5 right-5 z-40 flex items-center gap-3 bg-slate-900 hover:bg-slate-800 text-white pl-2 pr-4 py-2 rounded-full shadow-2xl border-2 border-amber-400 transition-all hover:scale-105 active:scale-95 cursor-pointer group"
+          className="fixed bottom-4 right-4 z-40 flex flex-col items-center group cursor-pointer focus:outline-none"
         >
-          <div className="relative w-11 h-11 rounded-full overflow-hidden bg-blue-900 border-2 border-amber-300 flex items-center justify-center shrink-0">
+          <div className="relative w-16 h-16 md:w-20 md:h-20 rounded-full overflow-hidden bg-slate-900 border-[3px] border-amber-400 shadow-2xl transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
             {!avatarError ? (
               <img
                 src="/matthi-avatar.png"
                 alt="Matthi IA"
                 onError={() => setAvatarError(true)}
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover object-top"
               />
             ) : (
-              <ShieldCheck size={22} className="text-amber-300" />
-            )}
-            {alertas.length > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-[10px] font-black flex items-center justify-center animate-bounce">
-                {alertas.length}
-              </span>
+              <div className="w-full h-full flex items-center justify-center bg-blue-950">
+                <ShieldCheck size={32} className="text-amber-300" />
+              </div>
             )}
           </div>
-          <div className="text-left">
-            <div className="text-xs font-black tracking-wide text-amber-300 flex items-center gap-1">
-              Pregúntale a Matthi <Sparkles size={12} />
-            </div>
-            <div className="text-[10px] text-slate-300">
-              {alertas.length > 0
-                ? `${alertas.length} alerta(s) detectada(s)`
-                : 'Copiloto Operativo y Soporte'}
-            </div>
+
+          {alertas.length > 0 && (
+            <span className="absolute -top-1 -right-1 px-1.5 py-0.5 min-w-[22px] rounded-full bg-red-600 text-white text-[10px] font-black border-2 border-white shadow-md animate-bounce">
+              {alertas.length}
+            </span>
+          )}
+
+          <div className="-mt-2.5 px-3 py-1 rounded-full bg-slate-900/95 group-hover:bg-slate-800 text-amber-300 border border-amber-400/80 shadow-lg text-[11px] font-black tracking-wide flex items-center gap-1 whitespace-nowrap">
+            Pregúntale a Matthi <Sparkles size={11} />
           </div>
         </button>
       )}
@@ -362,7 +386,7 @@ export default function AgenteIAChat() {
                     src="/matthi-avatar.png"
                     alt="Matthi"
                     onError={() => setAvatarError(true)}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-top"
                   />
                 ) : (
                   <ShieldCheck size={20} className="text-amber-300" />
