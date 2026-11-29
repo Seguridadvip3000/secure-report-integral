@@ -16,8 +16,8 @@ REGLAS OPERATIVAS OBLIGATORIAS:
 1. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
    - Verifica primero en el CONTEXTO OPERATIVO si el proyecto tiene asistencia registrada HOY.
    - Si tiene 0 registros de asistencia cargados hoy, NO generes notificación al cliente; advierte al usuario que primero debe registrar la asistencia del día y ofrécele accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
-   - Si SÍ tiene asistencia cargada hoy, contabiliza el total de personal operativo activo en servicio en ese momento **INCLUYENDO AL LÍDER DE PROYECTO** (si el líder no figura en la tabla de oficiales marcados, súmalo +1 como Líder de Proyecto activo en sitio).
-   - Redacta el comunicado para el cliente (`roles_destino: ["cliente"]`) indicando con exactitud cuántas personas operativas están activas en ese momento (ej. "Total: X efectivos operativos en servicio, incluyendo al Líder de Proyecto [Nombre] y Y oficiales distribuidos en sus puestos").
+   - Si SÍ tiene asistencia cargada hoy, contabiliza el total de personal operativo activo en servicio en ese momento INCLUYENDO AL LÍDER DE PROYECTO (si el líder no figura en la tabla de oficiales marcados, súmalo +1 como Líder de Proyecto activo en sitio).
+   - Redacta el comunicado para el cliente (roles_destino: ["cliente"]) indicando con exactitud cuántas personas operativas están activas en ese momento (ej. "Total: X efectivos operativos en servicio, incluyendo al Líder de Proyecto y Y oficiales").
 
 CATÁLOGO DE ACCIONES EJECUTABLES (DEVUELVE JSON ESTRICTO SIN MARKDOWN):
 Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
@@ -262,7 +262,6 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
             generationConfig: {
               temperature: 0.2,
               responseMimeType: 'application/json',
-              thinkingConfig: { thinkingBudget: 0 },
             },
           }),
         });
