@@ -95,15 +95,23 @@ export default function AgenteIAChat() {
   }, []);
 
   const hablarConVozMasculina = (texto: string) => {
-    if (!vozActiva || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!vozActiva || typeof window === 'undefined') return;
+    const limpio = texto
+      .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|🧠]/g, ' ')
+      .replace(/\bC\.I\./gi, 'cédula')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({ type: 'SPEAK_TEXT', text: limpio })
+      );
+      return;
+    }
+
+    if (!('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
-      const limpio = texto
-        .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|🧠]/g, ' ')
-        .replace(/\bC\.I\./gi, 'cédula')
-        .replace(/\s+/g, ' ')
-        .trim();
-
       const utterance = new SpeechSynthesisUtterance(limpio);
       utterance.lang = 'es-ES';
       utterance.rate = 1.04;

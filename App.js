@@ -7,6 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import * as Speech from 'expo-speech';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -243,7 +244,22 @@ export default function App() {
     try {
       const datos = JSON.parse(event.nativeEvent.data);
 
-      if (datos.type === 'SET_USER_SESSION') {
+         if (datos.type === 'SPEAK_TEXT' && datos.text) {
+     Speech.stop();
+     Speech.speak(datos.text, {
+       language: 'es-ES',
+       pitch: 0.92,
+       rate: 1.02,
+     });
+     return;
+   }
+
+   if (datos.type === 'STOP_SPEECH') {
+     Speech.stop();
+     return;
+   }
+
+if (datos.type === 'SET_USER_SESSION') {
         setUsuarioActivo(datos.user || null);
         if (datos.user?.id && expoPushToken && webViewRef.current) {
           webViewRef.current.postMessage(

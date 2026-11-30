@@ -44,7 +44,7 @@ jobs:
 
       - name: Instalar Librerías Nativas
         working-directory: /tmp/app-movil-limpia
-        run: npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants @supabase/supabase-js
+        run: npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants expo-speech @supabase/supabase-js
 
       - name: Configurar app.json con Plugin Nativo de Notificaciones y Firebase
         working-directory: /tmp/app-movil-limpia
