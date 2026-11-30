@@ -57,9 +57,39 @@ export default function AgenteIAChat() {
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
+  const vozSeleccionadaRef = useRef<SpeechSynthesisVoice | null>(null);
 
   const rol = String(currentUser?.role || 'lider').toLowerCase();
   const nombreUsuario = currentUser?.nombre_completo || currentUser?.username || 'Compañero';
+
+  const cargarVozMasculina = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const voces = window.speechSynthesis.getVoices();
+    const vocesEs = voces.filter((v) => v.lang.toLowerCase().startsWith('es'));
+    vozSeleccionadaRef.current =
+      vocesEs.find(
+        (v) =>
+          /natural|online|neural/i.test(v.name) &&
+          /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male/i.test(
+            v.name
+          )
+      ) ||
+      vocesEs.find((v) =>
+        /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male|man|hombre/i.test(
+          v.name
+        )
+      ) ||
+      vocesEs.find((v) => /natural|online|neural/i.test(v.name)) ||
+      vocesEs.at(0) ||
+      null;
+  };
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      cargarVozMasculina();
+      window.speechSynthesis.onvoiceschanged = cargarVozMasculina;
+    }
+  }, []);
 
   const hablarConVozMasculina = (texto: string) => {
     if (!vozActiva || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -73,39 +103,14 @@ export default function AgenteIAChat() {
 
       const utterance = new SpeechSynthesisUtterance(limpio);
       utterance.lang = 'es-ES';
-      utterance.rate = 1.0;
+      utterance.rate = 1.04;
       utterance.pitch = 0.95;
 
-      const voces = window.speechSynthesis.getVoices();
-      const vocesEs = voces.filter((v) => v.lang.toLowerCase().startsWith('es'));
-
-      const vozMasculina =
-        vocesEs.find(
-          (v) =>
-            /natural|online|neural/i.test(v.name) &&
-            /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male/i.test(
-              v.name
-            )
-        ) ||
-        vocesEs.find((v) =>
-          /alvaro|álvaro|jorge|pablo|tomas|tomás|sebastian|sebastián|carlos|miguel|diego|raul|raúl|alonso|gerardo|male|man|hombre/i.test(
-            v.name
-          )
-        ) ||
-        vocesEs.find((v) => /natural|online|neural/i.test(v.name)) ||
-        vocesEs[0];
-
-      if (vozMasculina) utterance.voice = vozMasculina;
+      if (!vozSeleccionadaRef.current) cargarVozMasculina();
+      if (vozSeleccionadaRef.current) utterance.voice = vozSeleccionadaRef.current;
       window.speechSynthesis.speak(utterance);
     } catch {}
   };
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.getVoices();
-      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-    }
-  }, []);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -143,7 +148,7 @@ export default function AgenteIAChat() {
       const saludo =
         rol === 'cliente'
           ? `Hola ${nombreUsuario}, soy Matthi, tu asistente virtual de Seguridad VIP 3000. Estoy listo para informarte sobre tu plantilla activa hoy, cobertura y reportes de tu sede. ¿En qué te ayudo?`
-          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas de cualquier función, enviar comunicaciones entre áreas, auditar novedades o redactar reportes. ¿Qué necesitas que hagamos?`;
+          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas, enviar comunicaciones, auditar novedades o redactar reportes. ¿Qué necesitas?`;
       setMensajes([{ id: 'bienvenida', emisor: 'matthi', texto: saludo }]);
       hablarConVozMasculina(saludo);
     }
