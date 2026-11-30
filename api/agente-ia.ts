@@ -131,7 +131,7 @@ export default async function handler(req: any, res: any) {
         .from('plantilla_proyectos')
         .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo, fecha_ingreso')
         .eq('estado', 'ACTIVO')
-        .limit(400);
+        .limit(1500);
       if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
@@ -140,7 +140,7 @@ export default async function handler(req: any, res: any) {
         .from('asistencias_diarias_oficiales')
         .select('proyecto, estatus, cedula, nombre_completo, cargo')
         .eq('fecha', hoyLocal)
-        .limit(300);
+        .limit(1500);
       if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qAsist = qAsist.in('proyecto', proyectosUsuario);
       }
@@ -150,7 +150,7 @@ export default async function handler(req: any, res: any) {
         .select('cedula, nombre_completo, proyecto')
         .eq('estatus', 'FALTA INJUSTIFICADA')
         .gte('fecha', hace30d)
-        .limit(250);
+        .limit(1500);
       if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qFaltas = qFaltas.in('proyecto', proyectosUsuario);
       }
@@ -167,13 +167,13 @@ export default async function handler(req: any, res: any) {
           .select('proyecto, contenido, creado_por')
           .eq('activo', true)
           .order('created_at', { ascending: false })
-          .limit(40),
+          .limit(1500),
         supabase
           .from('historial_agente_ia')
           .select('nombre_usuario, proyecto, mensaje_usuario, respuesta_agente, accion_ejecutada, created_at')
           .eq('nombre_usuario', usuario?.nombre_completo || 'Usuario')
           .order('created_at', { ascending: false })
-          .limit(6),
+          .limit(1500),
       ]);
       const memoriasActivas = (Array.isArray(resMemoria.data) ? resMemoria.data : []).filter(
         (m: any) =>
