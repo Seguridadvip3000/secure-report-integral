@@ -178,7 +178,7 @@ export default function AgenteIAChat() {
     recognition.onend = () => setEscuchandoVoz(false);
     recognition.onerror = () => setEscuchandoVoz(false);
     recognition.onresult = (event: any) => {
-      const transcripcion = event.results?.?.?.transcript || '';
+      const transcripcion = event.results?.item?.(0)?.item?.(0)?.transcript || '';
       if (transcripcion) {
         setInputTexto(transcripcion);
         enviarMensajeAMatthi(transcripcion);
