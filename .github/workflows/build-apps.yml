@@ -36,25 +36,19 @@ jobs:
           fi
           sudo apt-get update && sudo apt-get install -y imagemagick
           rm -rf /tmp/app-movil-limpia
-          npx create-expo-app@latest /tmp/app-movil-limpia --template blank@sdk-52
-          if [ -f App.js ]; then
-            cp App.js /tmp/app-movil-limpia/App.js
-            sed -i 's|expo-file-system/legacy|expo-file-system|g' /tmp/app-movil-limpia/App.js
-          fi
+          npx create-expo-app@latest /tmp/app-movil-limpia --template blank
+          if [ -f App.js ]; then cp App.js /tmp/app-movil-limpia/App.js; fi
           cp google-services.json /tmp/app-movil-limpia/google-services.json
           mkdir -p /tmp/app-movil-limpia/assets
           convert logo-vip3000.jpg -resize 1024x1024 -background "#0f172a" -gravity center -extent 1024x1024 PNG32:/tmp/app-movil-limpia/assets/icon.png
 
       - name: Instalar Librerías Nativas
         working-directory: /tmp/app-movil-limpia
-        run: |
-          npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants
-          npx expo install --fix
+        run: npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants @supabase/supabase-js
 
-      - name: Configurar app.json y Metro Bundler
+      - name: Configurar app.json con Plugin Nativo de Notificaciones y Firebase
         working-directory: /tmp/app-movil-limpia
         run: |
-          echo 'const { getDefaultConfig } = require("expo/metro-config"); module.exports = getDefaultConfig(__dirname);' > metro.config.js
           echo '{
             "expo": {
               "name": "SecureReport",
@@ -105,13 +99,13 @@ jobs:
         working-directory: /tmp/app-movil-limpia
         run: |
           npx expo prebuild --platform android --no-install
-          sed -i 's/foojay-resolver-convention.*1\.0\.0/foojay-resolver-convention") version "0.8.0/g' android/settings.gradle || true
+          sed -i 's/1\.0\.0/0.8.0/g' android/settings.gradle || true
 
       - name: Compilar APK Release con Gradle
         working-directory: /tmp/app-movil-limpia/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease
 
       - name: Subir APK Final Listo para Descargar
         uses: actions/upload-artifact@v4
