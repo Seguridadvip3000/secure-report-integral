@@ -3,18 +3,18 @@ import { createClient } from '@supabase/supabase-js';
 function calcularGruposDeGuardia(fechaStr: string) {
   const baseMs = Date.UTC(2026, 10, 30); // Lunes 2026-11-30
   const partes = fechaStr.split('-').map(Number);
-  const actualMs = Date.UTC(partes.at(0) || 2026, (partes.at(1) || 11) - 1, partes.at(2) || 30);
+  const actualMs = Date.UTC(partes[0] || 2026, (partes[1] || 11) - 1, partes[2] || 30);
   const diffDias = Math.round((actualMs - baseMs) / 86400000);
 
   const cicloMixto = ['C', 'A', 'B'];
   const idxMixto = ((diffDias % 3) + 3) % 3;
-  const grupoMixtoHoy = cicloMixto.at(idxMixto) || 'C';
-  const grupoMixtoManana = cicloMixto.at((idxMixto + 1) % 3) || 'A';
+  const grupoMixtoHoy = cicloMixto[idxMixto] || 'C';
+  const grupoMixtoManana = cicloMixto[(idxMixto + 1) % 3] || 'A';
 
   const ciclo24 = ['A', 'B'];
   const idx24 = ((diffDias % 2) + 2) % 2;
-  const grupo24Hoy = ciclo24.at(idx24) || 'A';
-  const grupo24Manana = ciclo24.at((idx24 + 1) % 2) || 'B';
+  const grupo24Hoy = ciclo24[idx24] || 'A';
+  const grupo24Manana = ciclo24[(idx24 + 1) % 2] || 'B';
 
   return {
     grupoMixtoHoy,
@@ -218,7 +218,7 @@ export default async function handler(req: any, res: any) {
       > = {};
 
       const partesHoy = hoyLocal.split('-').map(Number);
-      const hoyMs = Date.UTC(partesHoy.at(0) || 2026, (partesHoy.at(1) || 11) - 1, partesHoy.at(2) || 30);
+      const hoyMs = Date.UTC(partesHoy[0] || 2026, (partesHoy[1] || 11) - 1, partesHoy[2] || 30);
       const enPruebaLista: string[] = [];
 
       listaPlantilla.forEach((p: any) => {
@@ -242,7 +242,7 @@ export default async function handler(req: any, res: any) {
           const fStr = String(p.fecha_ingreso).slice(0, 10);
           const pIng = fStr.split('-').map(Number);
           if (pIng.length === 3) {
-            const ingMs = Date.UTC(pIng.at(0) || 2026, (pIng.at(1) || 1) - 1, pIng.at(2) || 1);
+            const ingMs = Date.UTC(pIng[0] || 2026, (pIng[1] || 1) - 1, pIng[2] || 1);
             const diasPrueba = Math.floor((hoyMs - ingMs) / 86400000);
             if (diasPrueba >= 23 && diasPrueba <= 31) {
               const restantes = Math.max(0, 30 - diasPrueba);
@@ -440,9 +440,9 @@ export default async function handler(req: any, res: any) {
         }
 
         if (resp.ok) {
-          const primerCandidato = Array.isArray(dataJson?.candidates) ? dataJson.candidates.at(0) : null;
+          const primerCandidato = Array.isArray(dataJson?.candidates) ? dataJson.candidates[0] : null;
           const primeraParte = Array.isArray(primerCandidato?.content?.parts)
-            ? primerCandidato.content.parts.at(0)
+            ? primerCandidato.content.parts[0]
             : null;
           textoRespuestaIA = primeraParte?.text || '';
           if (textoRespuestaIA) break;
