@@ -22,7 +22,7 @@ export default function App() {
   const [expoPushToken, setExpoPushToken] = React.useState(null);
   const [errorRed, setErrorRed] = React.useState(false);
 
-  const APP_URL = 'https://secure-report-app.vercel.app/';
+  const APP_URL = 'https://secure-report-integral-secure-report.vercel.app/';
 
   React.useEffect(() => {
     let intervaloToken = null;
@@ -334,7 +334,8 @@ export default function App() {
           originWhitelist={['*']}
           javaScriptEnabled={true}
           domStorageEnabled={true}
-          cacheEnabled={true}
+          cacheEnabled={false}
+          cacheMode="LOAD_NO_CACHE"
           geolocationEnabled={true}
           allowFileAccess={true}
           allowUniversalAccessFromFileURLs={true}
