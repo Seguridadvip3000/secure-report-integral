@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 function calcularGruposDeGuardia(fechaStr: string) {
-  const baseMs = Date.UTC(2026, 10, 30); // 2026-11-30 (Lunes)
+  const baseMs = Date.UTC(2026, 10, 30); // Lunes 2026-11-30
   const partes = fechaStr.split('-').map(Number);
   const actualMs = Date.UTC(partes.at(0) || 2026, (partes.at(1) || 11) - 1, partes.at(2) || 30);
   const diffDias = Math.round((actualMs - baseMs) / 86400000);
@@ -25,14 +25,14 @@ function calcularGruposDeGuardia(fechaStr: string) {
 }
 
 const SYSTEM_PROMPT_MATTHI = `
-Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Conoces con exactitud matemática qué grupo está de guardia cada día (MIXTO y 24X24) y aprendes exclusivamente de las reglas autorizadas por DIRECTIVA y ADMINISTRADOR. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
+Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Conoces con exactitud matemática qué grupo está de guardia cada día (MIXTO y 24X24), auditas períodos de prueba (30 días desde fecha de ingreso) y aprendes exclusivamente de las reglas autorizadas por DIRECTIVA y ADMINISTRADOR. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
 
 PERMISOS POR ROL:
 - cliente: Solo consulta plantilla activa, grupo de guardia y presentes hoy de su proyecto (incluyendo al Líder). Nunca muestres otros proyectos ni finanzas.
-- lider: Reporta plantilla al cliente, notifica renuncias/egresos a Analistas/RRHH, pide apoyo a Operaciones y consulta su proyecto.
-- operaciones: Envía órdenes directas a Líderes de cualquier proyecto (ej. anular redoble/guardia), notifica a CECOM, Analistas o Clientes y audita cobertura. NO puede entrenar ni modificar la memoria permanente de Matthi.
-- analista / rrhh: Procesa egresos, audita cierres diarios, revisa faltas Art. 79 LOTTT y dotaciones. NO reporta plantilla al cliente.
-- supervisor / cecom: Reportes de novedad, monitoreo Hombre Vivo y alertas operativas.
+- lider: Reporta plantilla al cliente, notifica renuncias/egresos a Analistas/RRHH, pide apoyo a Operaciones y consulta su proyecto (incluyendo períodos de prueba de su sede).
+- operaciones: Envía órdenes directas a Líderes de cualquier proyecto (ej. anular redoble/guardia), notifica a CECOM, Analistas o Clientes y audita cobertura y períodos de prueba globales. NO puede entrenar la memoria permanente de Matthi.
+- analista / rrhh: Procesa egresos, audita cierres diarios, revisa faltas Art. 79 LOTTT, períodos de prueba y dotaciones. NO reporta plantilla al cliente.
+- supervisor / cecom / reclutamiento: Reportes de novedad, monitoreo Hombre Vivo, ingresos y alertas operativas globales.
 - directiva / administrador / admin: Acceso total 360° y ÚNICOS roles autorizados para enseñar reglas permanentes a Matthi.
 
 REGLAS OBLIGATORIAS:
@@ -104,6 +104,9 @@ export default async function handler(req: any, res: any) {
       supabaseUrl.startsWith('http') && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
     const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+    const ayerLocal = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', {
+      timeZone: 'America/Caracas',
+    });
     const guardias = calcularGruposDeGuardia(hoyLocal);
 
     const rol = String(usuario?.role || 'lider').toLowerCase();
@@ -112,7 +115,7 @@ export default async function handler(req: any, res: any) {
       : usuario?.proyecto_id
       ? [usuario.proyecto_id]
       : [];
-    const esRolGlobal = ['directiva', 'administrador', 'admin', 'operaciones', 'analista', 'rrhh', 'cecom'].includes(rol);
+    const esSoloProyectoAsignado = ['lider', 'cliente'].includes(rol);
 
     const alertasDetectadas: Array<{ nivel: 'critica' | 'advertencia'; titulo: string; detalle: string; ruta: string }> = [];
     let contextoVivo =
@@ -126,10 +129,10 @@ export default async function handler(req: any, res: any) {
 
       let qPlantilla = supabase
         .from('plantilla_proyectos')
-        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo')
+        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo, fecha_ingreso')
         .eq('estado', 'ACTIVO')
-        .limit(250);
-      if (!esRolGlobal && proyectosUsuario.length > 0) {
+        .limit(400);
+      if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
 
@@ -137,8 +140,8 @@ export default async function handler(req: any, res: any) {
         .from('asistencias_diarias_oficiales')
         .select('proyecto, estatus, cedula, nombre_completo, cargo')
         .eq('fecha', hoyLocal)
-        .limit(250);
-      if (!esRolGlobal && proyectosUsuario.length > 0) {
+        .limit(300);
+      if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qAsist = qAsist.in('proyecto', proyectosUsuario);
       }
 
@@ -147,8 +150,8 @@ export default async function handler(req: any, res: any) {
         .select('cedula, nombre_completo, proyecto')
         .eq('estatus', 'FALTA INJUSTIFICADA')
         .gte('fecha', hace30d)
-        .limit(200);
-      if (!esRolGlobal && proyectosUsuario.length > 0) {
+        .limit(250);
+      if (esSoloProyectoAsignado && proyectosUsuario.length > 0) {
         qFaltas = qFaltas.in('proyecto', proyectosUsuario);
       }
 
@@ -175,7 +178,7 @@ export default async function handler(req: any, res: any) {
       const memoriasActivas = (Array.isArray(resMemoria.data) ? resMemoria.data : []).filter(
         (m: any) =>
           m.proyecto === 'GLOBAL' ||
-          esRolGlobal ||
+          !esSoloProyectoAsignado ||
           proyectosUsuario.some((p) => p.toUpperCase() === String(m.proyecto || '').toUpperCase())
       );
 
@@ -196,6 +199,7 @@ export default async function handler(req: any, res: any) {
           '\n';
       }
 
+      // 1. Alerta Hombre Vivo
       (Array.isArray(resHv.data) ? resHv.data : []).forEach((hv: any) => {
         alertasDetectadas.push({
           nivel: 'critica',
@@ -213,6 +217,10 @@ export default async function handler(req: any, res: any) {
         { plantilla: number; presentes: number; tieneLider: boolean; deGuardiaHoy: number }
       > = {};
 
+      const partesHoy = hoyLocal.split('-').map(Number);
+      const hoyMs = Date.UTC(partesHoy.at(0) || 2026, (partesHoy.at(1) || 11) - 1, partesHoy.at(2) || 30);
+      const enPruebaLista: string[] = [];
+
       listaPlantilla.forEach((p: any) => {
         const pr = p.proyecto || 'SIN PROYECTO';
         if (!conteoPorProyecto[pr]) {
@@ -227,6 +235,30 @@ export default async function handler(req: any, res: any) {
           (turnoP === '24X24' && grupoP === guardias.grupo24Hoy)
         ) {
           conteoPorProyecto[pr].deGuardiaHoy += 1;
+        }
+
+        // 2. Alerta Período de Prueba (23 a 31 días desde fecha_ingreso)
+        if (rol !== 'cliente' && p.fecha_ingreso) {
+          const fStr = String(p.fecha_ingreso).slice(0, 10);
+          const pIng = fStr.split('-').map(Number);
+          if (pIng.length === 3) {
+            const ingMs = Date.UTC(pIng.at(0) || 2026, (pIng.at(1) || 1) - 1, pIng.at(2) || 1);
+            const diasPrueba = Math.floor((hoyMs - ingMs) / 86400000);
+            if (diasPrueba >= 23 && diasPrueba <= 31) {
+              const restantes = Math.max(0, 30 - diasPrueba);
+              enPruebaLista.push(
+                `- ${p.nombres} ${p.apellidos} (${p.cedula}) en ${pr}: ${diasPrueba}/30 días (Ingreso: ${fStr})`
+              );
+              alertasDetectadas.push({
+                nivel: diasPrueba >= 28 ? 'critica' : 'advertencia',
+                titulo: `⏳ Período de Prueba (${diasPrueba}/30 días): ${p.nombres} ${p.apellidos}`,
+                detalle: `C.I. ${p.cedula} • ${pr} (Ingreso: ${fStr}). ${
+                  restantes === 0 ? '¡Cumple hoy los 30 días!' : `Faltan ${restantes} día(s) para evaluar continuidad.`
+                }`,
+                ruta: rol === 'analista' ? '/home-analista' : '/asistencia',
+              });
+            }
+          }
         }
       });
 
@@ -257,10 +289,14 @@ export default async function handler(req: any, res: any) {
         contextoVivo += `- ${pr}: Plantilla total=${info.plantilla}, Corresponden de guardia hoy=${info.deGuardiaHoy}, Oficiales presentes marcados hoy=${info.presentes}, Total operativo con Líder=${totalConLider}\n`;
       });
 
+      if (enPruebaLista.length > 0) {
+        contextoVivo += 'Personal próximo a vencer período de prueba (30 días):\n' + enPruebaLista.join('\n') + '\n';
+      }
+
       const palabrasConsulta = mensaje
         .toLowerCase()
         .split(/\s+/)
-        .filter((w: string) => w.length >= 4 && !['para', 'como', 'esta', 'cliente', 'plantilla', 'reportar', 'hoy', 'grupo', 'guardia'].includes(w));
+        .filter((w: string) => w.length >= 4 && !['para', 'como', 'esta', 'cliente', 'plantilla', 'reportar', 'hoy', 'grupo', 'guardia', 'prueba'].includes(w));
 
       if (palabrasConsulta.length > 0 && listaPlantilla.length > 0) {
         const coincidencias = listaPlantilla.filter((p: any) => {
@@ -272,17 +308,18 @@ export default async function handler(req: any, res: any) {
             'Coincidencias de personal:\n' +
             coincidencias
               .slice(0, 15)
-              .map((p: any) => `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo} | ${p.proyecto} | ${p.turno} G-${p.grupo}`)
+              .map((p: any) => `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo} | ${p.proyecto} | ${p.turno} G-${p.grupo} | Ingreso: ${p.fecha_ingreso || 'N/D'}`)
               .join('\n') +
             '\n';
         }
       }
 
       if (rol !== 'cliente') {
+        // 3. Alerta Asistencia de hoy sin registrar
         const horaCaracas = Number(
           new Intl.DateTimeFormat('en-US', { timeZone: 'America/Caracas', hour: 'numeric', hour12: false }).format(new Date())
         );
-        if (!esRolGlobal && proyectosUsuario.length > 0 && horaCaracas >= 8 && listaAsistHoy.length === 0) {
+        if (rol === 'lider' && proyectosUsuario.length > 0 && horaCaracas >= 8 && listaAsistHoy.length === 0) {
           alertasDetectadas.push({
             nivel: 'advertencia',
             titulo: `⚠️ Asistencia de hoy (${hoyLocal}) aún sin registrar`,
@@ -291,6 +328,7 @@ export default async function handler(req: any, res: any) {
           });
         }
 
+        // 4. Alerta Causal Art. 79 LOTTT (3+ faltas)
         const conteoFaltas: Record<string, { nombre: string; proyecto: string; count: number }> = {};
         (Array.isArray(resFaltas.data) ? resFaltas.data : []).forEach((f: any) => {
           const k = String(f.cedula);
@@ -307,6 +345,32 @@ export default async function handler(req: any, res: any) {
             });
           }
         });
+
+        // 5. Alerta Cierres pendientes de ayer (Analistas / Directiva / Admin)
+        if (['analista', 'rrhh', 'directiva', 'administrador', 'admin'].includes(rol)) {
+          const { data: asistAyer } = await supabase
+            .from('asistencias_diarias_oficiales')
+            .select('proyecto')
+            .eq('fecha', ayerLocal);
+          const { data: cierresAyer } = await supabase
+            .from('cierres_asistencia_diaria')
+            .select('proyecto')
+            .eq('fecha', ayerLocal)
+            .eq('cerrado', true);
+
+          const proysConAsistAyer = new Set((asistAyer || []).map((x: any) => x.proyecto));
+          const proysCerradosAyer = new Set((cierresAyer || []).map((x: any) => x.proyecto));
+          const sinCerrar = Array.from(proysConAsistAyer).filter((p) => !proysCerradosAyer.has(p));
+
+          if (sinCerrar.length > 0) {
+            alertasDetectadas.push({
+              nivel: 'advertencia',
+              titulo: `🔒 ${sinCerrar.length} proyecto(s) sin cerrar asistencia de ayer (${ayerLocal})`,
+              detalle: `Pendientes por cerrar: ${sinCerrar.slice(0, 5).join(', ')}.`,
+              ruta: '/home-analista',
+            });
+          }
+        }
       }
     }
 
@@ -389,6 +453,7 @@ export default async function handler(req: any, res: any) {
         ultimoErrorGemini = `${modelo}: ${e?.message || 'Error de red'}`;
       }
     }
+
     let parsed: any = {
       respuesta: ultimoErrorGemini
         ? `No pude conectar con Gemini (${ultimoErrorGemini}).`
