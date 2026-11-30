@@ -24,7 +24,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Crear Entorno Móvil y Procesar Ícono Oficial VIP 3000
+      - name: Crear Entorno Móvil Aislado y Procesar Ícono Oficial VIP 3000
         run: |
           if [ ! -f logo-vip3000.jpg ]; then
             echo "❌ ERROR CRÍTICO: No se encontró logo-vip3000.jpg en la raíz del repositorio."
@@ -35,21 +35,23 @@ jobs:
             exit 1
           fi
           sudo apt-get update && sudo apt-get install -y imagemagick
-          npx create-expo-app@latest app-movil-limpia --template blank@sdk-52
-          if [ -f App.js ]; then cp App.js app-movil-limpia/App.js; fi
-          cp google-services.json app-movil-limpia/google-services.json
-          mkdir -p app-movil-limpia/assets
-          convert logo-vip3000.jpg -resize 1024x1024 -background "#0f172a" -gravity center -extent 1024x1024 PNG32:app-movil-limpia/assets/icon.png
+          rm -rf /tmp/app-movil-limpia
+          npx create-expo-app@latest /tmp/app-movil-limpia --template blank@sdk-52
+          if [ -f App.js ]; then cp App.js /tmp/app-movil-limpia/App.js; fi
+          cp google-services.json /tmp/app-movil-limpia/google-services.json
+          mkdir -p /tmp/app-movil-limpia/assets
+          convert logo-vip3000.jpg -resize 1024x1024 -background "#0f172a" -gravity center -extent 1024x1024 PNG32:/tmp/app-movil-limpia/assets/icon.png
 
-      - name: Instalar Librerías Nativas (WebView, Cámara, Galería, GPS, Notificaciones, Supabase y PDF)
-        working-directory: ./app-movil-limpia
+      - name: Instalar Librerías Nativas
+        working-directory: /tmp/app-movil-limpia
         run: |
-          npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants @supabase/supabase-js
+          npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants
           npx expo install --fix
 
-      - name: Configurar app.json con Plugin Nativo de Notificaciones y Firebase
-        working-directory: ./app-movil-limpia
+      - name: Configurar app.json y Metro Bundler
+        working-directory: /tmp/app-movil-limpia
         run: |
+          echo 'const { getDefaultConfig } = require("expo/metro-config"); module.exports = getDefaultConfig(__dirname);' > metro.config.js
           echo '{
             "expo": {
               "name": "SecureReport",
@@ -97,13 +99,13 @@ jobs:
           }' > app.json
 
       - name: Generar Proyecto Nativo Android (Prebuild)
-        working-directory: ./app-movil-limpia
+        working-directory: /tmp/app-movil-limpia
         run: |
           npx expo prebuild --platform android --no-install
           sed -i 's/foojay-resolver-convention.*1\.0\.0/foojay-resolver-convention") version "0.8.0/g' android/settings.gradle || true
 
       - name: Compilar APK Release con Gradle
-        working-directory: ./app-movil-limpia/android
+        working-directory: /tmp/app-movil-limpia/android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --stacktrace
@@ -112,4 +114,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SecureReport-VIP3000-APK
-          path: app-movil-limpia/android/app/build/outputs/apk/release/app-release.apk
+          path: /tmp/app-movil-limpia/android/app/build/outputs/apk/release/app-release.apk
