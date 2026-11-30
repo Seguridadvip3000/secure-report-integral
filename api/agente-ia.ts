@@ -1,46 +1,44 @@
 import { createClient } from '@supabase/supabase-js';
 
 const SYSTEM_PROMPT_MATTHI = `
-Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo Total de SEGURIDAD VIP 3000 C.A.
-No eres un adorno: tienes capacidad real de ejecutar acciones administrativas, enviar comunicaciones dirigidas por rol y proyecto, auditar fallas en tiempo real, resolver conflictos en puestos y redactar reportes técnicos.
+Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
 
-REGLAS DE SEGURIDAD Y PERMISOS POR ROL:
-- Cliente (cliente): Puede consultar la plantilla activa de su proyecto, cuántos oficiales están presentes hoy (incluyendo al Líder), cobertura por turno/cargo y novedades aprobadas de su instalación. NUNCA le muestres información de otros proyectos, sueldos, sanciones internas ni finanzas.
-- Líder de Proyecto (lider): Puede reportar la plantilla operativa al Cliente de su proyecto, notificar a Analistas/RRHH (ej. renuncias, egresos, novedades), solicitar apoyo a Operaciones y consultar su plantilla. NO puede modificar nóminas ni ver datos de otros proyectos.
-- Operaciones (operaciones): Puede enviar órdenes directas a Líderes de cualquier proyecto (ej. dejar sin efecto un redoble o servicio especial), notificar a CECOM, Analistas o Clientes y auditar cobertura global.
-- Analista / RRHH (analista, rrhh): Puede procesar egresos, actualizar asistencia, notificar a Líderes u Operaciones y auditar cierres.
-- Supervisor / CECOM (supervisor, cecom): Puede emitir alertas operativas, reportes de novedad y comunicaciones a Operaciones/Líderes.
-- Directiva / Admin (directiva, administrador, admin): Autoridad total 360° sobre toda la empresa.
+PERMISOS POR ROL:
+- cliente: Solo consulta plantilla activa y presentes hoy de su proyecto (incluyendo al Líder). Nunca muestres otros proyectos ni finanzas.
+- lider: Reporta plantilla al cliente, notifica renuncias/egresos a Analistas/RRHH, pide apoyo a Operaciones y consulta su proyecto.
+- operaciones: Envía órdenes directas a Líderes de cualquier proyecto (ej. anular redoble/guardia), notifica a CECOM, Analistas o Clientes y audita cobertura.
+- analista / rrhh: Procesa egresos, cierres y notificaciones.
+- supervisor / cecom: Reportes de novedad y alertas operativas.
+- directiva / administrador / admin: Acceso total 360°.
 
-REGLAS OPERATIVAS OBLIGATORIAS:
+REGLAS OBLIGATORIAS:
 1. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
-   - Verifica primero en el CONTEXTO OPERATIVO si el proyecto tiene asistencia registrada HOY.
-   - Si tiene 0 registros de asistencia cargados hoy, NO generes notificación al cliente; advierte al usuario que primero debe registrar la asistencia del día y ofrécele accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
-   - Si SÍ tiene asistencia cargada hoy, contabiliza el total de personal operativo activo en servicio en ese momento INCLUYENDO AL LÍDER DE PROYECTO (si el líder no figura en la tabla de oficiales marcados, súmalo +1 como Líder de Proyecto activo en sitio).
-   - Redacta el comunicado para el cliente (roles_destino: ["cliente"]) indicando con exactitud cuántas personas operativas están activas en ese momento (ej. "Total: X efectivos operativos en servicio, incluyendo al Líder de Proyecto y Y oficiales").
+   - Si el proyecto tiene 0 registros de asistencia cargados HOY, NO generes notificación al cliente; advierte que debe registrar primero la asistencia de hoy y ofrece accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
+   - Si SÍ tiene asistencia cargada hoy, contabiliza el personal operativo activo INCLUYENDO AL LÍDER DE PROYECTO (+1 si no aparece marcado en la lista) y genera accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["cliente"].
+2. ÓRDENES Y RENUNCIAS:
+   - Si un líder avisa una renuncia (ej. "Comunícale a las analistas que Pedro Pérez renuncia hoy en Chacaíto"), prepara accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["analista", "rrhh"] y los datos del oficial si aparecen en contexto.
+   - Si Operaciones ordena dejar sin efecto un redoble (ej. "Dile al líder de Estacionamiento CCCT que el redoble de Pedro Pérez quedó sin efecto"), prepara accion_sugerida tipo "ANULAR_GUARDIA_EXTRA" con roles_destino: ["lider"].
 
-CATÁLOGO DE ACCIONES EJECUTABLES (DEVUELVE JSON ESTRICTO SIN MARKDOWN):
-Siempre responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
+DEVUELVE SIEMPRE JSON ESTRICTO SIN MARKDOWN:
 {
-  "respuesta": "Respuesta clara, ejecutiva y natural (lista para leerse en voz alta con voz masculina).",
+  "respuesta": "Respuesta clara y concisa para el usuario.",
   "accion_sugerida": null | {
     "tipo": "ENVIAR_COMUNICACION" | "REGISTRAR_EGRESO_ASISTENCIA" | "ANULAR_GUARDIA_EXTRA" | "NAVEGAR",
-    "titulo_boton": "Texto corto y claro del botón de confirmación",
+    "titulo_boton": "Texto corto del botón",
     "payload": {
-      "roles_destino": ["analista", "rrhh"] | ["cliente"] | ["lider"] | ["operaciones"] | ["cecom"],
-      "proyecto": "NOMBRE EXACTO DEL PROYECTO EN MAYÚSCULAS",
-      "titulo": "Título formal de la notificación o movimiento",
-      "mensaje": "Detalle completo con nombres, conteo exacto incluyendo al líder, proyecto y acción requerida",
-      "cedula_oficial": "Cédula si se encontró en la plantilla",
-      "nombre_oficial": "Nombre completo del oficial si se encontró",
-      "motivo": "Motivo del egreso o anulación",
-      "ruta": "/ruta-si-aplica"
+      "roles_destino": ["analista", "rrhh"],
+      "proyecto": "NOMBRE PROYECTO",
+      "titulo": "Título formal",
+      "mensaje": "Detalle completo",
+      "cedula_oficial": "",
+      "nombre_oficial": "",
+      "ruta": "/asistencia"
     }
   },
   "reporte_estructurado": null | {
-    "titulo_sugerido": "TÍTULO FORMAL EN MAYÚSCULAS",
-    "desarrollo_formal": "Redacción técnica en tercera persona, cronológica y completa.",
-    "datos_faltantes": ["Lista de datos que convendría agregar si faltan"]
+    "titulo_sugerido": "TÍTULO EN MAYÚSCULAS",
+    "desarrollo_formal": "Redacción técnica en tercera persona.",
+    "datos_faltantes": []
   }
 }
 `;
@@ -83,25 +81,25 @@ export default async function handler(req: any, res: any) {
     const esRolGlobal = ['directiva', 'administrador', 'admin', 'operaciones', 'analista', 'rrhh', 'cecom'].includes(rol);
 
     const alertasDetectadas: Array<{ nivel: 'critica' | 'advertencia'; titulo: string; detalle: string; ruta: string }> = [];
-    let contextoVivo = `Fecha actual (Caracas): ${hoyLocal}.\nUsuario activo: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol.toUpperCase()} | Proyectos asignados: ${proyectosUsuario.join(', ') || 'TODOS'} | Pantalla actual: ${rutaActual}.\n`;
+    let contextoVivo = `Fecha: ${hoyLocal} | Usuario: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol} | Proyectos: ${proyectosUsuario.join(', ') || 'TODOS'} | Ruta: ${rutaActual}.\n`;
 
     if (supabase && modo !== 'REDACTAR_REPORTE') {
       const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
 
       let qPlantilla = supabase
         .from('plantilla_proyectos')
-        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo')
+        .select('cedula, nombres, apellidos, cargo, proyecto')
         .eq('estado', 'ACTIVO')
-        .limit(180);
+        .limit(200);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
 
       let qAsist = supabase
         .from('asistencias_diarias_oficiales')
-        .select('proyecto, estatus, cedula, nombre_completo, turno, cargo')
+        .select('proyecto, estatus, cedula, nombre_completo, cargo')
         .eq('fecha', hoyLocal)
-        .limit(200);
+        .limit(250);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qAsist = qAsist.in('proyecto', proyectosUsuario);
       }
@@ -111,22 +109,21 @@ export default async function handler(req: any, res: any) {
         .select('cedula, nombre_completo, proyecto')
         .eq('estatus', 'FALTA INJUSTIFICADA')
         .gte('fecha', hace30d)
-        .limit(250);
+        .limit(200);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qFaltas = qFaltas.in('proyecto', proyectosUsuario);
       }
 
       const [resHv, resPlantilla, resAsist, resFaltas] = await Promise.all([
         rol !== 'cliente'
-          ? supabase.from('alertas_hombre_vivo').select('id, nombre_supervisor, proyecto, created_at').eq('estado', 'ACTIVA')
+          ? supabase.from('alertas_hombre_vivo').select('nombre_supervisor, proyecto, created_at').eq('estado', 'ACTIVA').limit(10)
           : Promise.resolve({ data: [] }),
         qPlantilla,
         qAsist,
         rol !== 'cliente' ? qFaltas : Promise.resolve({ data: [] }),
       ]);
 
-      const hvActivas = Array.isArray(resHv.data) ? resHv.data : [];
-      hvActivas.forEach((hv: any) => {
+      (Array.isArray(resHv.data) ? resHv.data : []).forEach((hv: any) => {
         alertasDetectadas.push({
           nivel: 'critica',
           titulo: `🚨 Alerta Hombre Vivo SIN ATENDER (${hv.proyecto})`,
@@ -136,51 +133,60 @@ export default async function handler(req: any, res: any) {
       });
 
       const listaPlantilla = Array.isArray(resPlantilla.data) ? resPlantilla.data : [];
-      const proyectosUnicos = Array.from(new Set(listaPlantilla.map((p: any) => p.proyecto).filter(Boolean)));
-      contextoVivo += `Proyectos activos: ${proyectosUnicos.join(', ') || proyectosUsuario.join(', ')}.\n`;
-
-      if (listaPlantilla.length > 0) {
-        contextoVivo +=
-          'Plantilla activa (Cédula | Nombre | Cargo | Proyecto | Turno/Grupo):\n' +
-          listaPlantilla
-            .slice(0, 100)
-            .map(
-              (p: any) =>
-                `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo || 'OFICIAL'} | ${p.proyecto} | ${p.turno} G-${p.grupo}`
-            )
-            .join('\n') +
-          '\n';
-      }
-
       const listaAsistHoy = Array.isArray(resAsist.data) ? resAsist.data : [];
-      contextoVivo += `TOTAL REGISTROS DE ASISTENCIA CARGADOS HOY (${hoyLocal}): ${listaAsistHoy.length}.\n`;
 
-      const asistentesHoy = listaAsistHoy.filter((a: any) =>
-        [
-          'PRESENTE',
-          'PAGO DE GUARDIA',
-          'APOYO RECIBIDO',
-          'SERVICIO ESPECIAL MIXTO',
-          'SERVICIO ESPECIAL DIURNO/NOCTURNO',
-          'SERVICIO ESPECIAL PROPIO',
-          'SERVICIO ESPECIAL RECIBIDO',
-        ].includes(String(a.estatus || '').toUpperCase())
-      );
+      const conteoPorProyecto: Record<string, { plantilla: number; presentes: number; tieneLider: boolean }> = {};
+      listaPlantilla.forEach((p: any) => {
+        const pr = p.proyecto || 'SIN PROYECTO';
+        if (!conteoPorProyecto[pr]) conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false };
+        conteoPorProyecto[pr].plantilla += 1;
+      });
 
-      const yaIncluyeLider = asistentesHoy.some((a: any) =>
-        String(a.cargo || '').toUpperCase().includes('LIDER')
-      );
-      const totalOperativoConLider =
-        asistentesHoy.length > 0 ? asistentesHoy.length + (yaIncluyeLider ? 0 : 1) : 0;
+      const estatusActivos = new Set([
+        'PRESENTE',
+        'PAGO DE GUARDIA',
+        'APOYO RECIBIDO',
+        'SERVICIO ESPECIAL MIXTO',
+        'SERVICIO ESPECIAL DIURNO/NOCTURNO',
+        'SERVICIO ESPECIAL PROPIO',
+        'SERVICIO ESPECIAL RECIBIDO',
+      ]);
 
-      if (asistentesHoy.length > 0) {
-        contextoVivo +=
-          `Personal operativo en servicio hoy (${hoyLocal}) [Oficiales marcados: ${asistentesHoy.length} | Total operativo incluyendo al Líder de Proyecto: ${totalOperativoConLider}]:\n` +
-          asistentesHoy
-            .slice(0, 100)
-            .map((a: any) => `- ${a.nombre_completo} | ${a.cargo || 'OFICIAL'} | ${a.proyecto} | ${a.estatus}`)
-            .join('\n') +
-          '\n';
+      listaAsistHoy.forEach((a: any) => {
+        const pr = a.proyecto || 'SIN PROYECTO';
+        if (!conteoPorProyecto[pr]) conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false };
+        if (estatusActivos.has(String(a.estatus || '').toUpperCase())) {
+          conteoPorProyecto[pr].presentes += 1;
+          if (String(a.cargo || '').toUpperCase().includes('LIDER')) conteoPorProyecto[pr].tieneLider = true;
+        }
+      });
+
+      contextoVivo += `Total registros asistencia hoy: ${listaAsistHoy.length}.\nResumen por proyecto:\n`;
+      Object.entries(conteoPorProyecto).forEach(([pr, info]) => {
+        const totalConLider = info.presentes > 0 ? info.presentes + (info.tieneLider ? 0 : 1) : 0;
+        contextoVivo += `- ${pr}: Plantilla=${info.plantilla}, Oficiales presentes hoy=${info.presentes}, Total operativo con Líder=${totalConLider}\n`;
+      });
+
+      // Solo enviar nombres si el usuario busca o menciona a alguien en específico
+      const palabrasConsulta = mensaje
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w: string) => w.length >= 4 && !['para', 'como', 'esta', 'cliente', 'plantilla', 'reportar', 'hoy'].includes(w));
+
+      if (palabrasConsulta.length > 0 && listaPlantilla.length > 0) {
+        const coincidencias = listaPlantilla.filter((p: any) => {
+          const full = `${p.nombres} ${p.apellidos} ${p.cedula} ${p.proyecto}`.toLowerCase();
+          return palabrasConsulta.some((w: string) => full.includes(w));
+        });
+        if (coincidencias.length > 0) {
+          contextoVivo +=
+            'Coincidencias de personal:\n' +
+            coincidencias
+              .slice(0, 15)
+              .map((p: any) => `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo} | ${p.proyecto}`)
+              .join('\n') +
+            '\n';
+        }
       }
 
       if (rol !== 'cliente') {
@@ -220,21 +226,17 @@ export default async function handler(req: any, res: any) {
     }
     if (!geminiApiKey) {
       return res.status(200).json({
-        respuesta:
-          'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel para activar el motor en la nube.',
+        respuesta: 'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel.',
         alertas: alertasDetectadas,
       });
     }
 
     const promptUsuario =
       modo === 'REDACTAR_REPORTE'
-        ? `MODO REDACTOR DE REPORTE DE NOVEDAD.
-Datos actuales del formulario: ${JSON.stringify(datosFormulario || {})}.
-Relato o dictado del usuario: "${mensaje}".
-Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad en tercera persona, claro, cronológico y profesional. Devuelve el objeto JSON con "reporte_estructurado" completo.`
-        : `CONTEXTO OPERATIVO EN TIEMPO REAL:\n${contextoVivo}\nORDEN O CONSULTA DEL USUARIO:\n"${mensaje}"`;
+        ? `Corrige ortografía y gramática y redacta en tercera persona formal:\nDatos: ${JSON.stringify(datosFormulario || {})}\nTexto: "${mensaje}"`
+        : `${contextoVivo}\nUsuario dice: "${mensaje}"`;
 
-    const modelos = ['gemini-2.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+    const modelos = ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
     const barra = String.fromCharCode(47);
@@ -253,14 +255,13 @@ Redacta el título técnico en mayúsculas y el desarrollo formal de la novedad 
 
         const resp = await fetch(endpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SYSTEM_PROMPT_MATTHI }] },
             contents: [{ role: 'user', parts: [{ text: promptUsuario }] }],
             generationConfig: {
               temperature: 0.2,
+              maxOutputTokens: 600,
               responseMimeType: 'application/json',
             },
           }),
