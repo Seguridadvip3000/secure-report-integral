@@ -43,7 +43,9 @@ jobs:
 
       - name: Instalar Librerías Nativas (WebView, Cámara, Galería, GPS, Notificaciones, Supabase y PDF)
         working-directory: ./app-movil-limpia
-        run: npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants @supabase/supabase-js
+        run: |
+          npx expo install react-native-webview expo-file-system expo-sharing expo-image-picker expo-location expo-notifications expo-constants @supabase/supabase-js
+          npx expo install --fix
 
       - name: Configurar app.json con Plugin Nativo de Notificaciones y Firebase
         working-directory: ./app-movil-limpia
@@ -104,7 +106,7 @@ jobs:
         working-directory: ./app-movil-limpia/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --stacktrace
 
       - name: Subir APK Final Listo para Descargar
         uses: actions/upload-artifact@v4
