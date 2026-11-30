@@ -1,10 +1,34 @@
 import { createClient } from '@supabase/supabase-js';
 
+function calcularGruposDeGuardia(fechaStr: string) {
+  const baseMs = Date.UTC(2026, 10, 30); // 2026-11-30 (Lunes)
+  const partes = fechaStr.split('-').map(Number);
+  const actualMs = Date.UTC(partes.at(0) || 2026, (partes.at(1) || 11) - 1, partes.at(2) || 30);
+  const diffDias = Math.round((actualMs - baseMs) / 86400000);
+
+  const cicloMixto = ['C', 'A', 'B'];
+  const idxMixto = ((diffDias % 3) + 3) % 3;
+  const grupoMixtoHoy = cicloMixto.at(idxMixto) || 'C';
+  const grupoMixtoManana = cicloMixto.at((idxMixto + 1) % 3) || 'A';
+
+  const ciclo24 = ['A', 'B'];
+  const idx24 = ((diffDias % 2) + 2) % 2;
+  const grupo24Hoy = ciclo24.at(idx24) || 'A';
+  const grupo24Manana = ciclo24.at((idx24 + 1) % 2) || 'B';
+
+  return {
+    grupoMixtoHoy,
+    grupoMixtoManana,
+    grupo24Hoy,
+    grupo24Manana,
+  };
+}
+
 const SYSTEM_PROMPT_MATTHI = `
-Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Aprendes exclusivamente de las reglas autorizadas por DIRECTIVA y ADMINISTRADOR. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
+Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Conoces con exactitud matemática qué grupo está de guardia cada día (MIXTO y 24X24) y aprendes exclusivamente de las reglas autorizadas por DIRECTIVA y ADMINISTRADOR. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
 
 PERMISOS POR ROL:
-- cliente: Solo consulta plantilla activa y presentes hoy de su proyecto (incluyendo al Líder). Nunca muestres otros proyectos ni finanzas.
+- cliente: Solo consulta plantilla activa, grupo de guardia y presentes hoy de su proyecto (incluyendo al Líder). Nunca muestres otros proyectos ni finanzas.
 - lider: Reporta plantilla al cliente, notifica renuncias/egresos a Analistas/RRHH, pide apoyo a Operaciones y consulta su proyecto.
 - operaciones: Envía órdenes directas a Líderes de cualquier proyecto (ej. anular redoble/guardia), notifica a CECOM, Analistas o Clientes y audita cobertura. NO puede entrenar ni modificar la memoria permanente de Matthi.
 - analista / rrhh: Procesa egresos, audita cierres diarios, revisa faltas Art. 79 LOTTT y dotaciones. NO reporta plantilla al cliente.
@@ -12,13 +36,15 @@ PERMISOS POR ROL:
 - directiva / administrador / admin: Acceso total 360° y ÚNICOS roles autorizados para enseñar reglas permanentes a Matthi.
 
 REGLAS OBLIGATORIAS:
-1. APRENDIZAJE EXCLUSIVO DE DIRECTIVA Y ADMINISTRADOR:
+1. ROTACIÓN DE GRUPOS DE GUARDIA:
+   - Usa siempre los datos exactos del CALENDARIO DE GUARDIA proporcionados en el contexto operativo para responder qué grupo está de guardia hoy o mañana, y qué oficiales pertenecen a ese grupo.
+2. APRENDIZAJE EXCLUSIVO DE DIRECTIVA Y ADMINISTRADOR:
    - ÚNICAMENTE si el rol activo es "directiva", "administrador" o "admin" y te enseña una regla o te corrige ("recuerda que...", "aprende esto...", "toma nota...", "de ahora en adelante..."), llena "nuevo_aprendizaje" con la regla resumida en tercera persona y "proyecto_aprendizaje" con el proyecto o "GLOBAL".
-   - Si cualquier otro rol (incluyendo operaciones, analista, lider, supervisor, cecom o cliente) intenta que guardes una regla nueva en memoria, deja "nuevo_aprendizaje" en null y responde amablemente que solo Directiva y Administrador pueden entrenar su memoria permanente.
-2. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
+   - Si cualquier otro rol intenta que guardes una regla nueva en memoria, deja "nuevo_aprendizaje" en null y responde amablemente que solo Directiva y Administrador pueden entrenar su memoria permanente.
+3. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
    - Si el proyecto tiene 0 registros de asistencia cargados HOY, NO generes notificación al cliente; advierte que debe registrar primero la asistencia de hoy y ofrece accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
    - Si SÍ tiene asistencia cargada hoy, contabiliza el personal operativo activo INCLUYENDO AL LÍDER DE PROYECTO (+1 si no aparece marcado en la lista) y genera accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["cliente"].
-3. ÓRDENES Y RENUNCIAS:
+4. ÓRDENES Y RENUNCIAS:
    - Si un líder avisa una renuncia, prepara accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["analista", "rrhh"].
    - Si Operaciones ordena dejar sin efecto un redoble, prepara accion_sugerida tipo "ANULAR_GUARDIA_EXTRA" con roles_destino: ["lider"].
 
@@ -78,6 +104,8 @@ export default async function handler(req: any, res: any) {
       supabaseUrl.startsWith('http') && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
 
     const hoyLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+    const guardias = calcularGruposDeGuardia(hoyLocal);
+
     const rol = String(usuario?.role || 'lider').toLowerCase();
     const proyectosUsuario: string[] = Array.isArray(usuario?.proyectos)
       ? usuario.proyectos
@@ -87,16 +115,20 @@ export default async function handler(req: any, res: any) {
     const esRolGlobal = ['directiva', 'administrador', 'admin', 'operaciones', 'analista', 'rrhh', 'cecom'].includes(rol);
 
     const alertasDetectadas: Array<{ nivel: 'critica' | 'advertencia'; titulo: string; detalle: string; ruta: string }> = [];
-    let contextoVivo = `Fecha: ${hoyLocal} | Usuario: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol} | Proyectos: ${proyectosUsuario.join(', ') || 'TODOS'} | Ruta: ${rutaActual}.\n`;
+    let contextoVivo =
+      `Fecha: ${hoyLocal} | Usuario: ${usuario?.nombre_completo || 'Usuario'} | Rol: ${rol} | Proyectos: ${proyectosUsuario.join(', ') || 'TODOS'} | Ruta: ${rutaActual}.\n` +
+      `CALENDARIO DE GUARDIA EXACTO:\n` +
+      `- Turno MIXTO (Ciclo C -> A -> B): Hoy (${hoyLocal}) está de guardia el GRUPO ${guardias.grupoMixtoHoy}. Mañana estará de guardia el GRUPO ${guardias.grupoMixtoManana}.\n` +
+      `- Turno 24X24 (Ciclo A <-> B): Hoy (${hoyLocal}) está de guardia el GRUPO ${guardias.grupo24Hoy}. Mañana estará de guardia el GRUPO ${guardias.grupo24Manana}.\n`;
 
     if (supabase && modo !== 'REDACTAR_REPORTE') {
       const hace30d = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
 
       let qPlantilla = supabase
         .from('plantilla_proyectos')
-        .select('cedula, nombres, apellidos, cargo, proyecto')
+        .select('cedula, nombres, apellidos, cargo, proyecto, turno, grupo')
         .eq('estado', 'ACTIVO')
-        .limit(220);
+        .limit(250);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
@@ -140,7 +172,6 @@ export default async function handler(req: any, res: any) {
           .order('created_at', { ascending: false })
           .limit(6),
       ]);
-
       const memoriasActivas = (Array.isArray(resMemoria.data) ? resMemoria.data : []).filter(
         (m: any) =>
           m.proyecto === 'GLOBAL' ||
@@ -177,11 +208,26 @@ export default async function handler(req: any, res: any) {
       const listaPlantilla = Array.isArray(resPlantilla.data) ? resPlantilla.data : [];
       const listaAsistHoy = Array.isArray(resAsist.data) ? resAsist.data : [];
 
-      const conteoPorProyecto: Record<string, { plantilla: number; presentes: number; tieneLider: boolean }> = {};
+      const conteoPorProyecto: Record<
+        string,
+        { plantilla: number; presentes: number; tieneLider: boolean; deGuardiaHoy: number }
+      > = {};
+
       listaPlantilla.forEach((p: any) => {
         const pr = p.proyecto || 'SIN PROYECTO';
-        if (!conteoPorProyecto[pr]) conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false };
+        if (!conteoPorProyecto[pr]) {
+          conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false, deGuardiaHoy: 0 };
+        }
         conteoPorProyecto[pr].plantilla += 1;
+
+        const turnoP = String(p.turno || '').toUpperCase();
+        const grupoP = String(p.grupo || '').toUpperCase();
+        if (
+          (turnoP === 'MIXTO' && grupoP === guardias.grupoMixtoHoy) ||
+          (turnoP === '24X24' && grupoP === guardias.grupo24Hoy)
+        ) {
+          conteoPorProyecto[pr].deGuardiaHoy += 1;
+        }
       });
 
       const estatusActivos = new Set([
@@ -196,7 +242,9 @@ export default async function handler(req: any, res: any) {
 
       listaAsistHoy.forEach((a: any) => {
         const pr = a.proyecto || 'SIN PROYECTO';
-        if (!conteoPorProyecto[pr]) conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false };
+        if (!conteoPorProyecto[pr]) {
+          conteoPorProyecto[pr] = { plantilla: 0, presentes: 0, tieneLider: false, deGuardiaHoy: 0 };
+        }
         if (estatusActivos.has(String(a.estatus || '').toUpperCase())) {
           conteoPorProyecto[pr].presentes += 1;
           if (String(a.cargo || '').toUpperCase().includes('LIDER')) conteoPorProyecto[pr].tieneLider = true;
@@ -206,13 +254,13 @@ export default async function handler(req: any, res: any) {
       contextoVivo += `Total registros asistencia hoy: ${listaAsistHoy.length}.\nResumen por proyecto:\n`;
       Object.entries(conteoPorProyecto).forEach(([pr, info]) => {
         const totalConLider = info.presentes > 0 ? info.presentes + (info.tieneLider ? 0 : 1) : 0;
-        contextoVivo += `- ${pr}: Plantilla=${info.plantilla}, Oficiales presentes hoy=${info.presentes}, Total operativo con Líder=${totalConLider}\n`;
+        contextoVivo += `- ${pr}: Plantilla total=${info.plantilla}, Corresponden de guardia hoy=${info.deGuardiaHoy}, Oficiales presentes marcados hoy=${info.presentes}, Total operativo con Líder=${totalConLider}\n`;
       });
 
       const palabrasConsulta = mensaje
         .toLowerCase()
         .split(/\s+/)
-        .filter((w: string) => w.length >= 4 && !['para', 'como', 'esta', 'cliente', 'plantilla', 'reportar', 'hoy'].includes(w));
+        .filter((w: string) => w.length >= 4 && !['para', 'como', 'esta', 'cliente', 'plantilla', 'reportar', 'hoy', 'grupo', 'guardia'].includes(w));
 
       if (palabrasConsulta.length > 0 && listaPlantilla.length > 0) {
         const coincidencias = listaPlantilla.filter((p: any) => {
@@ -224,7 +272,7 @@ export default async function handler(req: any, res: any) {
             'Coincidencias de personal:\n' +
             coincidencias
               .slice(0, 15)
-              .map((p: any) => `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo} | ${p.proyecto}`)
+              .map((p: any) => `- ${p.cedula} | ${p.nombres} ${p.apellidos} | ${p.cargo} | ${p.proyecto} | ${p.turno} G-${p.grupo}`)
               .join('\n') +
             '\n';
         }
@@ -341,7 +389,6 @@ export default async function handler(req: any, res: any) {
         ultimoErrorGemini = `${modelo}: ${e?.message || 'Error de red'}`;
       }
     }
-
     let parsed: any = {
       respuesta: ultimoErrorGemini
         ? `No pude conectar con Gemini (${ultimoErrorGemini}).`
@@ -361,7 +408,6 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    // SOLO Directiva y Administrador pueden grabar reglas nuevas en memoria_agente_ia
     let aprendizajeGuardado = false;
     const puedeEntrenarMatthi = ['directiva', 'administrador', 'admin'].includes(rol);
     if (
