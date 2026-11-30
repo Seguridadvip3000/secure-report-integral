@@ -63,6 +63,7 @@ export default function AgenteIAChat() {
 
   const rol = String(currentUser?.role || 'lider').toLowerCase();
   const nombreUsuario = currentUser?.nombre_completo || currentUser?.username || 'Compañero';
+  const puedeEntrenarMatthi = ['directiva', 'administrador', 'admin'].includes(rol);
 
   const cargarVozMasculina = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -98,7 +99,7 @@ export default function AgenteIAChat() {
     try {
       window.speechSynthesis.cancel();
       const limpio = texto
-        .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|]/g, ' ')
+        .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|🧠]/g, ' ')
         .replace(/\bC\.I\./gi, 'cédula')
         .replace(/\s+/g, ' ')
         .trim();
@@ -150,7 +151,7 @@ export default function AgenteIAChat() {
       const saludo =
         rol === 'cliente'
           ? `Hola ${nombreUsuario}, soy Matthi, tu asistente virtual de Seguridad VIP 3000. Estoy listo para informarte sobre tu plantilla activa hoy, cobertura y reportes de tu sede. ¿En qué te ayudo?`
-          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas, enviar comunicaciones, aprender nuevas reglas o redactar reportes. ¿Qué necesitas?`;
+          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas, enviar comunicaciones, auditar novedades o redactar reportes. ¿Qué necesitas?`;
       setMensajes([{ id: 'bienvenida', emisor: 'matthi', texto: saludo }]);
       hablarConVozMasculina(saludo);
     }
@@ -274,7 +275,7 @@ export default function AgenteIAChat() {
         return;
       }
 
-      if (accion.tipo === 'GUARDAR_MEMORIA') {
+      if (accion.tipo === 'GUARDAR_MEMORIA' && puedeEntrenarMatthi) {
         await supabase.from('memoria_agente_ia').insert([
           {
             categoria: payload.titulo || 'REGLA_OPERATIVA',
@@ -358,24 +359,68 @@ export default function AgenteIAChat() {
   };
   if (!currentUser) return null;
 
-  const sugerenciasRapidas =
-    rol === 'cliente'
-      ? [
-          '¿Cuál es mi plantilla activa hoy?',
-          '¿Cuántos oficiales tengo en guardia?',
-          '¿Cómo veo los reportes de mi sede?',
-        ]
-      : ['directiva', 'administrador', 'admin', 'operaciones'].includes(rol)
-      ? [
+  const obtenerSugerenciasPorRol = (rolActual: string): string[] => {
+    switch (rolActual) {
+      case 'directiva':
+      case 'administrador':
+      case 'admin':
+        return [
           'Genera el Parte Gerencial de hoy',
           'Audita fallas y faltas Art. 79 LOTTT',
           '¿Qué reglas tienes en tu memoria?',
-        ]
-      : [
+        ];
+      case 'operaciones':
+        return [
+          'Audita cobertura de proyectos hoy',
+          'Dejar sin efecto un redoble',
+          '¿Qué novedades críticas hay hoy?',
+        ];
+      case 'analista':
+      case 'rrhh':
+        return [
+          'Audita cierres pendientes de ayer',
+          'Revisa faltas Art. 79 LOTTT (3+ faltas)',
+          '¿Cómo proceso un egreso o dotación?',
+        ];
+      case 'lider':
+        return [
           'Reportar plantilla al cliente',
-          '¿Cómo funciona esta pantalla?',
+          'Notificar renuncia a Analistas',
           'Audita mi proyecto ahora',
         ];
+      case 'supervisor':
+        return [
+          '¿Cómo reporto una novedad?',
+          'Verificar estado Hombre Vivo',
+          'Audita cobertura en mi zona',
+        ];
+      case 'cecom':
+        return [
+          'Verifica alertas Hombre Vivo activas',
+          '¿Cómo redacto un parte técnico?',
+          'Notificar novedad urgente a Operaciones',
+        ];
+      case 'reclutamiento':
+        return [
+          '¿Cómo cargo un nuevo ingreso?',
+          'Consultar vacantes por proyecto',
+          '¿Cómo funciona esta pantalla?',
+        ];
+      case 'cliente':
+        return [
+          '¿Cuál es mi plantilla activa hoy?',
+          '¿Cuántos oficiales tengo en guardia?',
+          '¿Cómo veo los reportes de mi sede?',
+        ];
+      default:
+        return [
+          '¿Cómo funciona esta pantalla?',
+          '¿Cuáles son mis funciones aquí?',
+        ];
+    }
+  };
+
+  const sugerenciasRapidas = obtenerSugerenciasPorRol(rol);
 
   return (
     <>
@@ -433,7 +478,7 @@ export default function AgenteIAChat() {
                   Matthi • Copiloto VIP 3000
                 </h3>
                 <p className="text-[11px] text-slate-300">
-                  Memoria Activa, Órdenes y Auditoría
+                  Órdenes Directas, Auditoría y Soporte
                 </p>
               </div>
             </div>
@@ -572,7 +617,13 @@ export default function AgenteIAChat() {
               type="text"
               value={inputTexto}
               onChange={(e) => setInputTexto(e.target.value)}
-              placeholder={escuchandoVoz ? 'Escuchando tu orden...' : 'Pregúntale o enséñale a Matthi...'}
+              placeholder={
+                escuchandoVoz
+                  ? 'Escuchando tu orden...'
+                  : puedeEntrenarMatthi
+                  ? 'Pregúntale o enséñale a Matthi...'
+                  : 'Pregúntale a Matthi...'
+              }
               className="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
 
