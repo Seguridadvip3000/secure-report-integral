@@ -15,6 +15,7 @@ import {
   Navigation,
   BellRing,
   ShieldCheck,
+  BrainCircuit,
 } from 'lucide-react';
 
 interface MensajeChat {
@@ -27,6 +28,7 @@ interface MensajeChat {
       | 'ENVIAR_NOTIFICACION'
       | 'REGISTRAR_EGRESO_ASISTENCIA'
       | 'ANULAR_GUARDIA_EXTRA'
+      | 'GUARDAR_MEMORIA'
       | 'NAVEGAR';
     titulo_boton: string;
     payload: any;
@@ -148,7 +150,7 @@ export default function AgenteIAChat() {
       const saludo =
         rol === 'cliente'
           ? `Hola ${nombreUsuario}, soy Matthi, tu asistente virtual de Seguridad VIP 3000. Estoy listo para informarte sobre tu plantilla activa hoy, cobertura y reportes de tu sede. ¿En qué te ayudo?`
-          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas, enviar comunicaciones, auditar novedades o redactar reportes. ¿Qué necesitas?`;
+          : `Hola ${nombreUsuario}, soy Matthi, tu copiloto operativo de Seguridad VIP 3000. Estoy listo para resolver dudas, enviar comunicaciones, aprender nuevas reglas o redactar reportes. ¿Qué necesitas?`;
       setMensajes([{ id: 'bienvenida', emisor: 'matthi', texto: saludo }]);
       hablarConVozMasculina(saludo);
     }
@@ -176,7 +178,7 @@ export default function AgenteIAChat() {
     recognition.onend = () => setEscuchandoVoz(false);
     recognition.onerror = () => setEscuchandoVoz(false);
     recognition.onresult = (event: any) => {
-      const transcripcion = event.results?.[0]?.[0]?.transcript || '';
+      const transcripcion = event.results?.?.?.transcript || '';
       if (transcripcion) {
         setInputTexto(transcripcion);
         enviarMensajeAMatthi(transcripcion);
@@ -211,6 +213,11 @@ export default function AgenteIAChat() {
       texto: textoEnviar,
     };
 
+    const historialParaEnviar = mensajes.slice(-6).map((m) => ({
+      emisor: m.emisor,
+      texto: m.texto,
+    }));
+
     setMensajes((prev) => [...prev, nuevoMsgUsuario]);
     setInputTexto('');
     setCargando(true);
@@ -224,6 +231,7 @@ export default function AgenteIAChat() {
           mensaje: textoEnviar,
           usuario: currentUser,
           rutaActual: location.pathname,
+          historialChat: historialParaEnviar,
         }),
       });
 
@@ -263,6 +271,29 @@ export default function AgenteIAChat() {
       if (accion.tipo === 'NAVEGAR' && payload.ruta) {
         navigate(payload.ruta);
         setAbierto(false);
+        return;
+      }
+
+      if (accion.tipo === 'GUARDAR_MEMORIA') {
+        await supabase.from('memoria_agente_ia').insert([
+          {
+            categoria: payload.titulo || 'REGLA_OPERATIVA',
+            proyecto: payload.proyecto || 'GLOBAL',
+            contenido: payload.mensaje || '',
+            creado_por: nombreUsuario,
+            activo: true,
+          },
+        ]);
+
+        setMensajes((prev) =>
+          prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
+        );
+        const confirmacion = `Aprendido ${nombreUsuario}. Guardé esa regla en mi memoria permanente y la aplicaré de ahora en adelante.`;
+        setMensajes((prev) => [
+          ...prev,
+          { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `🧠 ${confirmacion}` },
+        ]);
+        hablarConVozMasculina(confirmacion);
         return;
       }
 
@@ -338,7 +369,7 @@ export default function AgenteIAChat() {
       ? [
           'Genera el Parte Gerencial de hoy',
           'Audita fallas y faltas Art. 79 LOTTT',
-          '¿Qué comunicaciones se han enviado?',
+          '¿Qué reglas tienes en tu memoria?',
         ]
       : [
           'Reportar plantilla al cliente',
@@ -402,7 +433,7 @@ export default function AgenteIAChat() {
                   Matthi • Copiloto VIP 3000
                 </h3>
                 <p className="text-[11px] text-slate-300">
-                  Órdenes Directas, Auditoría y Soporte
+                  Memoria Activa, Órdenes y Auditoría
                 </p>
               </div>
             </div>
@@ -454,7 +485,6 @@ export default function AgenteIAChat() {
               ))}
             </div>
           )}
-
           <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50">
             {mensajes.map((m) => (
               <div
@@ -485,6 +515,8 @@ export default function AgenteIAChat() {
                       >
                         {m.accion.tipo === 'NAVEGAR' ? (
                           <Navigation size={13} />
+                        ) : m.accion.tipo === 'GUARDAR_MEMORIA' ? (
+                          <BrainCircuit size={13} />
                         ) : (
                           <BellRing size={13} />
                         )}
@@ -540,7 +572,7 @@ export default function AgenteIAChat() {
               type="text"
               value={inputTexto}
               onChange={(e) => setInputTexto(e.target.value)}
-              placeholder={escuchandoVoz ? 'Escuchando tu orden...' : 'Pregúntale a Matthi...'}
+              placeholder={escuchandoVoz ? 'Escuchando tu orden...' : 'Pregúntale o enséñale a Matthi...'}
               className="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
 

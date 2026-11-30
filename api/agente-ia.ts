@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
 const SYSTEM_PROMPT_MATTHI = `
-Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
+Eres MATTHI, el Agente de Inteligencia Artificial y Copiloto Operativo de SEGURIDAD VIP 3000 C.A. Aprendes continuamente de las reglas guardadas en tu MEMORIA PERMANENTE y del historial operativo reciente. Respondes en español de forma ejecutiva, breve, natural (apta para voz masculina) y resolutiva.
 
 PERMISOS POR ROL:
 - cliente: Solo consulta plantilla activa y presentes hoy de su proyecto (incluyendo al Líder). Nunca muestres otros proyectos ni finanzas.
@@ -9,7 +9,7 @@ PERMISOS POR ROL:
 - operaciones: Envía órdenes directas a Líderes de cualquier proyecto (ej. anular redoble/guardia), notifica a CECOM, Analistas o Clientes y audita cobertura.
 - analista / rrhh: Procesa egresos, cierres y notificaciones.
 - supervisor / cecom: Reportes de novedad y alertas operativas.
-- directiva / administrador / admin: Acceso total 360°.
+- directiva / administrador / admin: Acceso total 360° y autoridad para enseñar nuevas reglas permanentes a Matthi.
 
 REGLAS OBLIGATORIAS:
 1. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
@@ -18,18 +18,20 @@ REGLAS OBLIGATORIAS:
 2. ÓRDENES Y RENUNCIAS:
    - Si un líder avisa una renuncia (ej. "Comunícale a las analistas que Pedro Pérez renuncia hoy en Chacaíto"), prepara accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["analista", "rrhh"] y los datos del oficial si aparecen en contexto.
    - Si Operaciones ordena dejar sin efecto un redoble (ej. "Dile al líder de Estacionamiento CCCT que el redoble de Pedro Pérez quedó sin efecto"), prepara accion_sugerida tipo "ANULAR_GUARDIA_EXTRA" con roles_destino: ["lider"].
+3. APRENDIZAJE DIRECTO ("Matthi recuerda que...", "Aprende esta regla...", "Guarda en tu memoria..."):
+   - Si un usuario de rol directiva, administrador, admin u operaciones te enseña una regla, criterio o corrección, prepara accion_sugerida tipo "GUARDAR_MEMORIA" con titulo_boton "Guardar en Memoria Permanente", incluyendo en payload.mensaje la regla redactada de forma clara y en payload.proyecto el proyecto específico o "GLOBAL".
 
 DEVUELVE SIEMPRE JSON ESTRICTO SIN MARKDOWN:
 {
   "respuesta": "Respuesta clara y concisa para el usuario.",
   "accion_sugerida": null | {
-    "tipo": "ENVIAR_COMUNICACION" | "REGISTRAR_EGRESO_ASISTENCIA" | "ANULAR_GUARDIA_EXTRA" | "NAVEGAR",
+    "tipo": "ENVIAR_COMUNICACION" | "REGISTRAR_EGRESO_ASISTENCIA" | "ANULAR_GUARDIA_EXTRA" | "GUARDAR_MEMORIA" | "NAVEGAR",
     "titulo_boton": "Texto corto del botón",
     "payload": {
       "roles_destino": ["analista", "rrhh"],
-      "proyecto": "NOMBRE PROYECTO",
-      "titulo": "Título formal",
-      "mensaje": "Detalle completo",
+      "proyecto": "NOMBRE PROYECTO O GLOBAL",
+      "titulo": "Título formal o categoría",
+      "mensaje": "Detalle completo o regla aprendida",
       "cedula_oficial": "",
       "nombre_oficial": "",
       "ruta": "/asistencia"
@@ -55,6 +57,7 @@ export default async function handler(req: any, res: any) {
       usuario = {},
       rutaActual = '/',
       datosFormulario = null,
+      historialChat = [],
     } = body;
 
     const supabaseUrl = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
@@ -90,7 +93,7 @@ export default async function handler(req: any, res: any) {
         .from('plantilla_proyectos')
         .select('cedula, nombres, apellidos, cargo, proyecto')
         .eq('estado', 'ACTIVO')
-        .limit(200);
+        .limit(220);
       if (!esRolGlobal && proyectosUsuario.length > 0) {
         qPlantilla = qPlantilla.in('proyecto', proyectosUsuario);
       }
@@ -114,14 +117,54 @@ export default async function handler(req: any, res: any) {
         qFaltas = qFaltas.in('proyecto', proyectosUsuario);
       }
 
-      const [resHv, resPlantilla, resAsist, resFaltas] = await Promise.all([
+      const [resHv, resPlantilla, resAsist, resFaltas, resMemoria, resHistPrevio] = await Promise.all([
         rol !== 'cliente'
           ? supabase.from('alertas_hombre_vivo').select('nombre_supervisor, proyecto, created_at').eq('estado', 'ACTIVA').limit(10)
           : Promise.resolve({ data: [] }),
         qPlantilla,
         qAsist,
         rol !== 'cliente' ? qFaltas : Promise.resolve({ data: [] }),
+        supabase
+          .from('memoria_agente_ia')
+          .select('proyecto, contenido')
+          .eq('activo', true)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        rol !== 'cliente'
+          ? supabase
+              .from('historial_agente_ia')
+              .select('proyecto, mensaje_usuario, accion_ejecutada, created_at')
+              .not('accion_ejecutada', 'is', null)
+              .order('created_at', { ascending: false })
+              .limit(8)
+          : Promise.resolve({ data: [] }),
       ]);
+
+      // Inyectar Memoria Permanente Aprendida
+      const memoriasActivas = (Array.isArray(resMemoria.data) ? resMemoria.data : []).filter(
+        (m: any) =>
+          m.proyecto === 'GLOBAL' ||
+          esRolGlobal ||
+          proyectosUsuario.some((p) => p.toUpperCase() === String(m.proyecto || '').toUpperCase())
+      );
+
+      if (memoriasActivas.length > 0) {
+        contextoVivo +=
+          'MEMORIA PERMANENTE Y REGLAS APRENDIDAS:\n' +
+          memoriasActivas.map((m: any) => `- [${m.proyecto}] ${m.contenido}`).join('\n') +
+          '\n';
+      }
+
+      // Inyectar últimas acciones ejecutadas en la empresa para continuidad
+      const accionesRecientes = Array.isArray(resHistPrevio.data) ? resHistPrevio.data : [];
+      if (accionesRecientes.length > 0) {
+        contextoVivo +=
+          'ÚLTIMAS ACCIONES EJECUTADAS POR MATTHI:\n' +
+          accionesRecientes
+            .map((h: any) => `- [${h.proyecto}] (${h.accion_ejecutada}): ${h.mensaje_usuario}`)
+            .join('\n') +
+          '\n';
+      }
 
       (Array.isArray(resHv.data) ? resHv.data : []).forEach((hv: any) => {
         alertasDetectadas.push({
@@ -167,7 +210,6 @@ export default async function handler(req: any, res: any) {
         contextoVivo += `- ${pr}: Plantilla=${info.plantilla}, Oficiales presentes hoy=${info.presentes}, Total operativo con Líder=${totalConLider}\n`;
       });
 
-      // Solo enviar nombres si el usuario busca o menciona a alguien en específico
       const palabrasConsulta = mensaje
         .toLowerCase()
         .split(/\s+/)
@@ -231,10 +273,20 @@ export default async function handler(req: any, res: any) {
       });
     }
 
+    const hiloPrevioTexto =
+      Array.isArray(historialChat) && historialChat.length > 0
+        ? 'CONVERSACIÓN RECIENTE EN ESTA SESIÓN:\n' +
+          historialChat
+            .slice(-6)
+            .map((m: any) => `${m.emisor === 'usuario' ? 'Usuario' : 'Matthi'}: ${m.texto}`)
+            .join('\n') +
+          '\n\n'
+        : '';
+
     const promptUsuario =
       modo === 'REDACTAR_REPORTE'
         ? `Corrige ortografía y gramática y redacta en tercera persona formal:\nDatos: ${JSON.stringify(datosFormulario || {})}\nTexto: "${mensaje}"`
-        : `${contextoVivo}\nUsuario dice: "${mensaje}"`;
+        : `${contextoVivo}\n${hiloPrevioTexto}Usuario dice ahora: "${mensaje}"`;
 
     const modelos = ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
