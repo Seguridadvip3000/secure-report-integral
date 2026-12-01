@@ -23,7 +23,7 @@ export default function App() {
   const [expoPushToken, setExpoPushToken] = React.useState(null);
   const [errorRed, setErrorRed] = React.useState(false);
 
-  const APP_URL = 'https://secure-report-integral.vercel.app/';
+  const APP_URL = 'https://vercel.app';
 
   React.useEffect(() => {
     let intervaloToken = null;
@@ -244,22 +244,37 @@ export default function App() {
     try {
       const datos = JSON.parse(event.nativeEvent.data);
 
-         if (datos.type === 'SPEAK_TEXT' && datos.text) {
-     Speech.stop();
-     Speech.speak(datos.text, {
-       language: 'es-ES',
-       pitch: 0.92,
-       rate: 1.02,
-     });
-     return;
-   }
+      if (datos.type === 'SPEAK_TEXT' && datos.text) {
+        Speech.stop();
+        const voces = await Speech.getAvailableVoicesAsync();
+        const vocesEs = voces.filter((v) =>
+          String(v.language || '').toLowerCase().startsWith('es')
+        );
+        const esVozHombre = (v) =>
+          /eed|sfb|tpc|male|hombre|jorge|alvaro|carlos|miguel/i.test(
+            `${v.identifier || ''} ${v.name || ''}`
+          );
+        const vozMasculina =
+          vocesEs.find((v) => esVozHombre(v) && /network|enhanced/i.test(`${v.identifier || ''} ${v.quality || ''}`)) ||
+          vocesEs.find((v) => esVozHombre(v)) ||
+          vocesEs.find((v) => /network|enhanced/i.test(`${v.identifier || ''} ${v.quality || ''}`)) ||
+          vocesEs.at(0);
 
-   if (datos.type === 'STOP_SPEECH') {
-     Speech.stop();
-     return;
-   }
+        Speech.speak(datos.text, {
+          language: vozMasculina?.language || 'es-US',
+          voice: vozMasculina?.identifier,
+          pitch: vozMasculina && esVozHombre(vozMasculina) ? 1.0 : 0.88,
+          rate: 0.98,
+        });
+        return;
+      }
 
-if (datos.type === 'SET_USER_SESSION') {
+      if (datos.type === 'STOP_SPEECH') {
+        Speech.stop();
+        return;
+      }
+
+      if (datos.type === 'SET_USER_SESSION') {
         setUsuarioActivo(datos.user || null);
         if (datos.user?.id && expoPushToken && webViewRef.current) {
           webViewRef.current.postMessage(
