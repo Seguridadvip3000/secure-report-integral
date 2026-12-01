@@ -60,6 +60,7 @@ export default function AgenteIAChat() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<any>(null);
   const vozSeleccionadaRef = useRef<SpeechSynthesisVoice | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
   const rol = String(currentUser?.role || 'lider').toLowerCase();
   const nombreUsuario = currentUser?.nombre_completo || currentUser?.username || 'Compañero';
@@ -83,7 +84,7 @@ export default function AgenteIAChat() {
         )
       ) ||
       vocesEs.find((v) => /natural|online|neural/i.test(v.name)) ||
-      vocesEs.at(0) ||
+      vocesEs[0] ||
       null;
   };
 
@@ -94,33 +95,57 @@ export default function AgenteIAChat() {
     }
   }, []);
 
-  const hablarConVozMasculina = (texto: string) => {
+  const detenerAudioMatthi = () => {
+    try {
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current.currentTime = 0;
+      }
+      window.speechSynthesis?.cancel();
+      (window as any).ReactNativeWebView?.postMessage(JSON.stringify({ type: 'STOP_SPEECH' }));
+    } catch {}
+  };
+
+  const hablarConVozMasculina = async (texto: string) => {
     if (!vozActiva || typeof window === 'undefined') return;
+    detenerAudioMatthi();
+
     const limpio = texto
       .replace(/[*#_`🚨⚠️✅⚖️🔒✨•|🧠]/g, ' ')
       .replace(/\bC\.I\./gi, 'cédula')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if ((window as any).ReactNativeWebView) {
-      (window as any).ReactNativeWebView.postMessage(
-        JSON.stringify({ type: 'SPEAK_TEXT', text: limpio })
-      );
-      return;
-    }
+    if (!limpio) return;
 
-    if (!('speechSynthesis' in window)) return;
     try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(limpio);
-      utterance.lang = 'es-ES';
-      utterance.rate = 1.04;
-      utterance.pitch = 0.95;
-
-      if (!vozSeleccionadaRef.current) cargarVozMasculina();
-      if (vozSeleccionadaRef.current) utterance.voice = vozSeleccionadaRef.current;
-      window.speechSynthesis.speak(utterance);
+      const resp = await fetch('/api/voz-matthi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto: limpio }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data?.ok && data?.audioBase64) {
+          const audio = new Audio(`data:${data.mimeType || 'audio/mp3'};base64,${data.audioBase64}`);
+          audioPlayerRef.current = audio;
+          await audio.play();
+          return;
+        }
+      }
     } catch {}
+
+    if ('speechSynthesis' in window) {
+      try {
+        const utterance = new SpeechSynthesisUtterance(limpio);
+        utterance.lang = 'es-ES';
+        utterance.rate = 1.02;
+        utterance.pitch = 0.95;
+        if (!vozSeleccionadaRef.current) cargarVozMasculina();
+        if (vozSeleccionadaRef.current) utterance.voice = vozSeleccionadaRef.current;
+        window.speechSynthesis.speak(utterance);
+      } catch {}
+    }
   };
 
   useEffect(() => {
@@ -350,22 +375,7 @@ export default function AgenteIAChat() {
             accion_ejecutada: accion.tipo,
           },
         ]);
-      }
-
-      setMensajes((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
-      );
-      const confirmacion = `Listo ${nombreUsuario}, la comunicación y el registro se ejecutaron de inmediato.`;
-      setMensajes((prev) => [
-        ...prev,
-        { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `✅ ${confirmacion}` },
-      ]);
-      hablarConVozMasculina(confirmacion);
-    } catch (err: any) {
-      alert('No se pudo ejecutar la acción: ' + (err?.message || 'Error de conexión.'));
-    }
-  };
-  if (!currentUser) return null;
+      }  if (!currentUser) return null;
 
   const obtenerSugerenciasPorRol = (rolActual: string): string[] => {
     switch (rolActual) {
@@ -495,7 +505,7 @@ export default function AgenteIAChat() {
               <button
                 type="button"
                 onClick={() => {
-                  if (vozActiva) window.speechSynthesis?.cancel();
+                  if (vozActiva) detenerAudioMatthi();
                   setVozActiva(!vozActiva);
                 }}
                 title={vozActiva ? 'Silenciar voz de Matthi' : 'Activar voz masculina de Matthi'}
@@ -508,7 +518,7 @@ export default function AgenteIAChat() {
               <button
                 type="button"
                 onClick={() => {
-                  window.speechSynthesis?.cancel();
+                  detenerAudioMatthi();
                   setAbierto(false);
                 }}
                 className="p-2 rounded-lg bg-slate-800 hover:bg-red-600 text-white cursor-pointer"
@@ -648,3 +658,18 @@ export default function AgenteIAChat() {
     </>
   );
 }
+
+
+      setMensajes((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
+      );
+      const confirmacion = `Listo ${nombreUsuario}, la comunicación y el registro se ejecutaron de inmediato.`;
+      setMensajes((prev) => [
+        ...prev,
+        { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `✅ ${confirmacion}` },
+      ]);
+      hablarConVozMasculina(confirmacion);
+    } catch (err: any) {
+      alert('No se pudo ejecutar la acción: ' + (err?.message || 'Error de conexión.'));
+    }
+  };
