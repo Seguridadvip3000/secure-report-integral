@@ -10,16 +10,14 @@ export default async function handler(req: any, res: any) {
       .replace(/\bC\.I\./gi, 'cédula')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 700);
+      .slice(0, 600);
 
     if (!texto) {
       return res.status(400).json({ error: 'Texto vacío' });
     }
 
-    // Usamos Google Cloud TTS o StreamElements / VoiceRSS / TTS neuronal gratuito de respaldo
     const googleTtsKey = String(process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY || '').trim();
 
-    // 1. Intento principal: Google Cloud Text-to-Speech (Voz Masculina Neural2 / Wavenet)
     if (googleTtsKey) {
       try {
         const respGoogle = await fetch(
@@ -31,7 +29,7 @@ export default async function handler(req: any, res: any) {
               input: { text: texto },
               voice: {
                 languageCode: 'es-US',
-                name: 'es-US-Neural2-B', // Voz masculina neuronal de alta naturalidad
+                name: 'es-US-Neural2-B',
                 ssmlGender: 'MALE',
               },
               audioConfig: {
@@ -56,11 +54,17 @@ export default async function handler(req: any, res: any) {
       } catch {}
     }
 
-    // 2. Respaldo neuronal masculino directo (es-MX-JorgeNeural / Enrique)
-    const urlRespaldo = `https://streamelements.com{encodeURIComponent(texto)}`;
-    const respAudio = await fetch(urlRespaldo);
-    if (respAudio.ok) {
-      const arrayBuffer = await respAudio.arrayBuffer();
+    const urlGoogleFree = `https://google.com{encodeURIComponent(
+      texto.slice(0, 200)
+    )}`;
+    const respFree = await fetch(urlGoogleFree, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+      },
+    });
+
+    if (respFree.ok) {
+      const arrayBuffer = await respFree.arrayBuffer();
       const base64 = Buffer.from(arrayBuffer).toString('base64');
       return res.status(200).json({
         ok: true,

@@ -135,6 +135,13 @@ export default function AgenteIAChat() {
       }
     } catch {}
 
+    if ((window as any).ReactNativeWebView) {
+      (window as any).ReactNativeWebView.postMessage(
+        JSON.stringify({ type: 'SPEAK_TEXT', text: limpio })
+      );
+      return;
+    }
+
     if ('speechSynthesis' in window) {
       try {
         const utterance = new SpeechSynthesisUtterance(limpio);
