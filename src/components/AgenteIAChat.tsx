@@ -375,7 +375,22 @@ export default function AgenteIAChat() {
             accion_ejecutada: accion.tipo,
           },
         ]);
-      }  if (!currentUser) return null;
+      }
+
+      setMensajes((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
+      );
+      const confirmacion = `Listo ${nombreUsuario}, la comunicación y el registro se ejecutaron de inmediato.`;
+      setMensajes((prev) => [
+        ...prev,
+        { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `✅ ${confirmacion}` },
+      ]);
+      hablarConVozMasculina(confirmacion);
+    } catch (err: any) {
+      alert('No se pudo ejecutar la acción: ' + (err?.message || 'Error de conexión.'));
+    }
+  };
+  if (!currentUser) return null;
 
   const obtenerSugerenciasPorRol = (rolActual: string): string[] => {
     switch (rolActual) {
@@ -658,18 +673,3 @@ export default function AgenteIAChat() {
     </>
   );
 }
-
-
-      setMensajes((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, accionCompletada: true } : m))
-      );
-      const confirmacion = `Listo ${nombreUsuario}, la comunicación y el registro se ejecutaron de inmediato.`;
-      setMensajes((prev) => [
-        ...prev,
-        { id: `ok-${Date.now()}`, emisor: 'matthi', texto: `✅ ${confirmacion}` },
-      ]);
-      hablarConVozMasculina(confirmacion);
-    } catch (err: any) {
-      alert('No se pudo ejecutar la acción: ' + (err?.message || 'Error de conexión.'));
-    }
-  };
