@@ -444,7 +444,7 @@ export default async function handler(req: any, res: any) {
         ? `Corrige ortografía y gramática y redacta en tercera persona formal:\nDatos: ${JSON.stringify(datosFormulario || {})}\nTexto: "${mensaje}"`
         : `${contextoVivo}\n${hiloPrevioTexto}Usuario dice ahora: "${mensaje}"`;
 
-    const modelos = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+    const modelos = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'];
     let textoRespuestaIA = '';
     let ultimoErrorGemini = '';
     const barra = String.fromCharCode(47);
