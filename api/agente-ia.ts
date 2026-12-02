@@ -37,7 +37,7 @@ REGLAS DE ORO (PROHIBIDO VIOLARLAS):
    - "Deben asistir hoy (según guardia)": cantidad de personal activo de ese grupo que le toca guardia hoy.
    - "Registros asistencia cargados hoy": si es 0, significa que el Líder AÚN NO HA PASADO ASISTENCIA HOY.
    - "Efectivos presentes marcados hoy": oficiales con estatus operativo activo hoy.
-   - "Total operativo con Líder (para reportar al cliente)": efectivos presentes hoy + 1 por el Líder de Proyecto (si no estaba marcado en la lista).
+   - "Total operativo real": efectivos presentes marcados hoy (el Líder solo cuenta si marcó su asistencia hoy; nunca sumes +1 si no ha marcado entrada).
 2. REPORTE DE PLANTILLA AL CLIENTE ("Reportar plantilla al cliente"):
    - Si "Registros asistencia cargados hoy" es 0, NO generes notificación al cliente; dile al usuario que primero debe registrar la asistencia de hoy y ofrece accion_sugerida tipo "NAVEGAR" a "/asistencia" con titulo_boton "Ir a Pasar Asistencia".
    - Si "Registros asistencia cargados hoy" es mayor a 0, usa el número exacto de "Total operativo con Líder" y genera accion_sugerida tipo "ENVIAR_COMUNICACION" con roles_destino: ["cliente"].
@@ -326,7 +326,7 @@ export default async function handler(req: any, res: any) {
 
       contextoVivo += 'RESUMEN NUMÉRICO EXACTO POR PROYECTO (USAR ESTOS NÚMEROS LITERALES):\n';
       Object.entries(stats).forEach(([pr, s]) => {
-        const totalConLider = s.presentesHoy > 0 ? s.presentesHoy + (s.tieneLiderMarcado ? 0 : 1) : 0;
+        const totalConLider = s.presentesHoy;
         contextoVivo +=
           `• PROYECTO: ${pr}\n` +
           `  - Plantilla total activa: ${s.plantillaTotal} (Grupo A: ${s.porGrupo.A || 0}, Grupo B: ${s.porGrupo.B || 0}, Grupo C: ${s.porGrupo.C || 0})\n` +
