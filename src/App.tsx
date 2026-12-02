@@ -5,6 +5,7 @@ import { ReportProvider } from './context/ReportContext';
 import { notificationService } from './services/notificationService';
 import Sidebar from './components/Sidebar';
 import AgenteIAChat from './components/AgenteIAChat';
+import FichaOficial from './pages/FichaOficial';
 
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const LiderHome = lazy(() => import('./pages/LiderHome'));
@@ -138,6 +139,12 @@ export default function App() {
               <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
                 <Route index element={<RootRedirect />} />
 
+                <Route path="ficha-oficial" element={
+                  <RoleRoute roles={['lider', 'supervisor', 'cecom', 'analista', 'reclutamiento', 'rrhh', 'recursos_humanos', 'operaciones', 'directiva', 'administrador', 'admin']}>
+                    <FichaOficial />
+                  </RoleRoute>
+                } />
+
                 <Route path="crear-reporte" element={
                   <RoleRoute roles={['lider', 'supervisor', 'cecom', 'operaciones', 'directiva', 'administrador', 'admin']}>
                     <NewReport />
@@ -156,11 +163,11 @@ export default function App() {
                   </RoleRoute>
                 } />
 
-		<Route path="amonestaciones" element={
- 		  <RoleRoute roles={['lider', 'operaciones', 'directiva', 'administrador', 'admin']}>
+                <Route path="amonestaciones" element={
+                  <RoleRoute roles={['lider', 'operaciones', 'directiva', 'administrador', 'admin']}>
                     <AmonestacionesPage />
                   </RoleRoute>
-		} />
+                } />
 
                 <Route path="geocercas" element={
                   <RoleRoute roles={['directiva', 'administrador', 'admin']}>
@@ -205,23 +212,22 @@ export default function App() {
                 } />
 
                 <Route path="prestaciones-utilidades" element={
-  		  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
+                  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
                     <PrestacionesUtilidadesPage />
                   </RoleRoute>
-		} />
+                } />
 
-		<Route path="deberes-formales" element={
-  		  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
-    		    <DeberesFormalesTxtPage />
-  		  </RoleRoute>
-		} />
+                <Route path="deberes-formales" element={
+                  <RoleRoute roles={['analista', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
+                    <DeberesFormalesTxtPage />
+                  </RoleRoute>
+                } />
 
-		<Route path="home-reclutamiento" element={
+                <Route path="home-reclutamiento" element={
                   <RoleRoute roles={['reclutamiento', 'rrhh', 'recursos_humanos', 'directiva', 'administrador', 'admin']}>
                     <ReclutamientoHome />
                   </RoleRoute>
                 } />
-
                 <Route path="ficha-tecnica" element={
                   <RoleRoute roles={['analista', 'reclutamiento', 'rrhh', 'recursos_humanos', 'operaciones', 'directiva', 'administrador', 'admin']}>
                     <ConsultaFichaTecnicaPage />
@@ -334,6 +340,7 @@ export default function App() {
     </AuthProvider>
   );
 }
+
 function Layout() {
   const { currentUser } = useAuth();
   const [diagnosticoPush, setDiagnosticoPush] = React.useState<string | null>(null);
@@ -412,7 +419,7 @@ function Layout() {
           </div>
         )}
         <Outlet />
-       <AgenteIAChat />
+        <AgenteIAChat />
       </main>
     </div>
   );
