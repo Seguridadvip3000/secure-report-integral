@@ -494,7 +494,7 @@ export default async function handler(req: any, res: any) {
               nivel: 'critica',
               titulo: `⚖️ Causal Art. 79 LOTTT: ${info.nombre} (${info.count} faltas)`,
               detalle: `C.I. ${ced} en ${info.proyecto} acumula ${info.count} faltas injustificadas en 30 días.`,
-              ruta: rol === 'analista' ? '/home-analista' : '/asistencia',
+              ruta: `/ficha-oficial?cedula=${encodeURIComponent(String(p.cedula || '').trim())}`,
             });
           }
         });
