@@ -527,9 +527,22 @@ export default async function handler(req: any, res: any) {
     if (modo === 'AUDITORIA_SILENCIOSA') {
       return res.status(200).json({ ok: true, alertas: alertasDetectadas });
     }
-    if (!geminiApiKey) {
+       if (!geminiApiKey) {
+      const textoSinKey = String(mensaje || '').trim();
       return res.status(200).json({
-        respuesta: 'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel.',
+        ok: true,
+        respuesta:
+          modo === 'REDACTAR_REPORTE'
+            ? textoSinKey
+            : 'Soy Matthi. Falta configurar la variable GEMINI_API_KEY en Vercel.',
+        reporte_estructurado:
+          modo === 'REDACTAR_REPORTE'
+            ? {
+                titulo_sugerido: String(datosFormulario?.titulo || 'REPORTE DE NOVEDAD').toUpperCase(),
+                desarrollo_formal: textoSinKey,
+                datos_faltantes: [],
+              }
+            : null,
         alertas: alertasDetectadas,
       });
     }
@@ -604,23 +617,55 @@ export default async function handler(req: any, res: any) {
       }
     }
 
+    const textoOriginalLimpio = String(mensaje || '').trim();
+    const textoFallbackFormateado = textoOriginalLimpio
+      ? textoOriginalLimpio.charAt(0).toUpperCase() + textoOriginalLimpio.slice(1)
+      : '';
+
     let parsed: any = {
-      respuesta: ultimoErrorGemini
-        ? `No pude conectar con Gemini (${ultimoErrorGemini}).`
-        : 'Disculpa, tuve una micro-interrupción de red. Por favor repite la instrucción.',
+      respuesta:
+        modo === 'REDACTAR_REPORTE'
+          ? textoFallbackFormateado
+          : ultimoErrorGemini
+          ? `No pude conectar con Gemini (${ultimoErrorGemini}).`
+          : 'Disculpa, tuve una micro-interrupción de red. Por favor repite la instrucción.',
       nuevo_aprendizaje: null,
       proyecto_aprendizaje: 'GLOBAL',
       accion_sugerida: null,
-      reporte_estructurado: null,
+      reporte_estructurado:
+        modo === 'REDACTAR_REPORTE'
+          ? {
+              titulo_sugerido: String(datosFormulario?.titulo || 'REPORTE DE NOVEDAD').toUpperCase(),
+              desarrollo_formal: textoFallbackFormateado,
+              datos_faltantes: [],
+            }
+          : null,
     };
 
     if (textoRespuestaIA) {
       try {
         const limpio = textoRespuestaIA.replace(/```json/gi, '').replace(/```/g, '').trim();
-        parsed = JSON.parse(limpio);
+        const candidato = JSON.parse(limpio);
+        if (candidato && typeof candidato === 'object') {
+          parsed = candidato;
+        }
       } catch {
         parsed.respuesta = textoRespuestaIA;
       }
+    }
+
+    // Garantía adicional: si es REDACTAR_REPORTE y la respuesta contiene un mensaje de error, conservar el texto original
+    if (
+      modo === 'REDACTAR_REPORTE' &&
+      (!parsed.reporte_estructurado?.desarrollo_formal ||
+        /no pude conectar|high demand|error|gemini/i.test(String(parsed.reporte_estructurado.desarrollo_formal)))
+    ) {
+      parsed.respuesta = textoFallbackFormateado;
+      parsed.reporte_estructurado = {
+        titulo_sugerido: String(datosFormulario?.titulo || 'REPORTE DE NOVEDAD').toUpperCase(),
+        desarrollo_formal: textoFallbackFormateado,
+        datos_faltantes: [],
+      };
     }
 
     let reglaParaGuardar =
@@ -682,9 +727,22 @@ export default async function handler(req: any, res: any) {
       alertas: alertasDetectadas,
     });
   } catch (error: any) {
+    const textoRescate = String(req.body?.mensaje || '').trim();
     return res.status(200).json({
       ok: false,
-      respuesta: `Matthi detectó un error interno: ${error?.message || 'Error de conexión'}`,
+      respuesta:
+        req.body?.modo === 'REDACTAR_REPORTE'
+          ? textoRescate
+          : `Matthi detectó un error interno: ${error?.message || 'Error de conexión'}`,
+      reporte_estructurado:
+        req.body?.modo === 'REDACTAR_REPORTE'
+          ? {
+              titulo_sugerido: 'REPORTE DE NOVEDAD',
+              desarrollo_formal: textoRescate,
+              datos_faltantes: [],
+            }
+          : null,
     });
   }
 }
+
