@@ -31,9 +31,7 @@ function calcularDatosLaboralesLOTTT(fechaIngresoStr: string, fechaCorteStr: str
   const mesesRestantes = Math.floor((diasTotales % 365) / 30);
   const trimestres = Math.ceil(diasTotales / 90);
 
-  // LOTTT Art. 142 (15 días por trimestre)
   const diasPrestacionesGarantia = trimestres * 15;
-  // LOTTT Art. 190 y 192 (15 días base + 1 por año adicional)
   const diasDisfruteAnual = 15 + Math.min(15, Math.max(0, anosCompletos - 1));
   const diasBonoAnual = 15 + Math.min(15, Math.max(0, anosCompletos - 1));
   const mesesFraccion = Math.max(1, mesesRestantes);
@@ -328,7 +326,7 @@ export default async function handler(req: any, res: any) {
                 detalle: `C.I. ${p.cedula} • ${pr} (Ingreso: ${fStr}). ${
                   restantes === 0 ? '¡Cumple hoy los 30 días!' : `Faltan ${restantes} día(s).`
                 }`,
-                ruta: rol === 'analista' ? '/home-analista' : '/asistencia',
+                ruta: `/ficha-oficial?cedula=${encodeURIComponent(String(p.cedula || '').trim())}`,
               });
             }
           }
@@ -494,7 +492,7 @@ export default async function handler(req: any, res: any) {
               nivel: 'critica',
               titulo: `⚖️ Causal Art. 79 LOTTT: ${info.nombre} (${info.count} faltas)`,
               detalle: `C.I. ${ced} en ${info.proyecto} acumula ${info.count} faltas injustificadas en 30 días.`,
-              ruta: `/ficha-oficial?cedula=${encodeURIComponent(String(p.cedula || '').trim())}`,
+              ruta: `/ficha-oficial?cedula=${encodeURIComponent(String(ced || '').trim())}`,
             });
           }
         });
